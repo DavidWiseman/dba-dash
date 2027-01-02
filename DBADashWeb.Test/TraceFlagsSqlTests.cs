@@ -56,4 +56,20 @@ public partial class RepositorySqlTests
         Assert.AreEqual(DBNull.Value, list.Rows[1]["ValidFrom"], "Not 1900");
         Assert.AreEqual(1, (await page.RunAsync(request.With("@View", "Pivot"), node)).Results[0].Rows.Count);
     }
+
+    [TestMethod]
+    public async Task TraceFlags_InAList_LeaveOutAnInstanceWithNone()
+    {
+        using var flags = AddTraceFlags();
+        var page = await OpenAsync(Everything("web_app"));
+        var node = page.Node("SQL3").Children.Single(c => c.Kind == NodeKind.Configuration);
+        var request = TabReports.For("Trace Flags", node, page.Catalogue)[0];
+        Assert.AreEqual(0, (await page.RunAsync(request, node)).Results[0].Rows.Count);
+        Assert.AreEqual(1, (await page.RunAsync(request.With("@View", "Pivot"), node)).Results[0].Rows.Count, "The pivot still has it");
+
+        node = page.Node("Configuration");
+        request = TabReports.For("Trace Flags", node, page.Catalogue)[0].With("@View", "List");
+        var list = (await page.RunAsync(request, node)).Results[0];
+        CollectionAssert.AreEquivalent(new[] { "SQL1", "SQL1", "SQL1 looks like this" }, list.Rows.Select(r => (string)r["InstanceDisplayName"]).ToArray());
+    }
 }

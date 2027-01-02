@@ -44,6 +44,8 @@ public sealed class TraceFlagsReport : ReportBehaviour
         var isTruncated = table.ExtendedProperties[ReportResult.TruncatedProperty] is true;
         if (!IsPivot(request, scope))
         {
+            // An instance that has none has a row without a trace flag, which is only for the pivot
+            rows = rows.Where(IsOn).ToList();
             var list = table.Clone();
             foreach (var row in rows.Take(ReportRunner.MaxRows))
             {
