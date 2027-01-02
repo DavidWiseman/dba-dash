@@ -11,6 +11,12 @@ namespace DBADashWeb.Reports;
 /// <param name="Note">Something to say about it</param>
 public sealed record SnapshotMove(ReportRequest? Request, string? Note = null);
 
+/// <summary>The rows of a report in the shape they are shown in, where that isn't how the procedure returned them</summary>
+/// <param name="Cells">The cells that are shown in their own way, by column name</param>
+/// <param name="View">What to keep the layout of its columns under, where it has others than the usual ones</param>
+/// <param name="FrozenTo">The last of the columns that stay in view, until someone chooses</param>
+public sealed record ReportShape(DataTable Table, IReadOnlyDictionary<DataRow, Dictionary<string, SystemReportCell>> Cells, string? View = null, string? FrozenTo = null);
+
 /// <summary>What a tab does besides running its procedure and showing the result: a chart of a row that is chosen, or something to compare the rows to.</summary>
 public abstract class ReportBehaviour
 {
@@ -35,6 +41,9 @@ public abstract class ReportBehaviour
     /// <summary>The column that the rows are in the order of, largest first.  Null for the procedure's own order</summary>
     public virtual string? SortBy => null;
 
+    /// <summary>Read more rows than can be shown, as there are fewer once they are sorted or arranged?</summary>
+    public virtual bool ReadsMore => SortBy != null;
+
     /// <summary>The columns that the filter looks in, or null for all that are shown</summary>
     public virtual IReadOnlySet<string>? FilterColumns => null;
 
@@ -56,6 +65,10 @@ public abstract class ReportBehaviour
     public virtual void Describe(ReportRequest request, ReportScope scope, ReportResultLayout layout)
     {
     }
+
+    /// <summary>Arranges the rows in another way, for what was chosen.  Null to leave them as they are</summary>
+    /// <param name="layout">To say how any columns that it adds are shown</param>
+    public virtual ReportShape? Arrange(ReportRequest request, ReportScope scope, DataTable table, ReportResultLayout layout) => null;
 
     public virtual Task<List<ReportChart>> LoadChartsAsync(PerformanceReportCharts.RunProcedure run, ReportRequest request, ReportScope scope, IReadOnlyList<DataRow> rows) => Task.FromResult(new List<ReportChart>());
 

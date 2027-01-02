@@ -33,7 +33,7 @@ var hidden = Result.Result.Columns.Except(columns).ToList();
                 <button type="button" id="@($"{id}-change")" aria-haspopup="dialog" @onclick="@(() => Open(Tool.Group, "change"))">Change groups</button>
                 @if (Result.Result.IsTruncated)
                 {
-                    <span>Only the first @ReportRunner.MaxRows.ToString("N0") rows were read, so the groups don't have the rest.</span>
+                    <span>Only the first @Result.Result.Table.Rows.Count.ToString("N0") rows were read, so the groups don't have the rest.</span>
                 }
             }
         }
@@ -93,7 +93,8 @@ else if (!IsGroups)
                         var bar = column.GetDataBar(row);
                         var text = Result.Text(column, row);
                         var isLink = Result.Links.ContainsKey(name) && row[column.Column] is not DBNull && text.Length > 0;
-                        <td class="@Class(column, style, bar != null)">
+                        var tip = column.GetTip(row);
+                        <td class="@Class(column, style, bar != null)" title="@tip">
                             @if (bar is { } b)
                             {
                                 <svg class="bar" viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true"><rect x="@Number(b.From)" y="0" width="@Number(b.To - b.From)" height="1" fill="@Html(b.Color)" /></svg>
@@ -110,11 +111,11 @@ else if (!IsGroups)
                             }
                             else if (isLink)
                             {
-                                <button type="button" class="link" title="@Tip(text)" @onclick="() => OnLink.InvokeAsync((name, row))">@(Wrap ? text : Short(text))</button>
+                                <button type="button" class="link" title="@(tip == null ? Tip(text) : null)" @onclick="() => OnLink.InvokeAsync((name, row))">@(Wrap ? text : Short(text))</button>
                             }
                             else
                             {
-                                <span title="@Tip(text)">@(Wrap ? text : Short(text))</span>
+                                <span title="@(tip == null ? Tip(text) : null)">@(Wrap ? text : Short(text))</span>
                             }
                         </td>
                     }
@@ -136,7 +137,7 @@ else if (!IsGroups)
         <button type="button" disabled="@(page == pages - 1)" @onclick="() => page++">Next</button>
         <button type="button" disabled="@(page == pages - 1)" @onclick="() => page = pages - 1">Last</button>
     }
-    <span>@rows.Count.ToString("N0")@(rows.Count < Result.Rows.Count ? $" of {Result.Rows.Count:N0}" : null) @RowWord(Result.Rows.Count)@(Result.Result.IsTruncated ? $".  There are more: only the first {ReportRunner.MaxRows:N0} were read{(rows.Count < Result.Rows.Count ? ", so a filter doesn't find the rest" : null)}." : null)</span>
+    <span>@rows.Count.ToString("N0")@(rows.Count < Result.Rows.Count ? $" of {Result.Rows.Count:N0}" : null) @RowWord(Result.Rows.Count)@(Result.Result.IsTruncated ? $".  There are more: only the first {Result.Result.Table.Rows.Count:N0} were read{(rows.Count < Result.Rows.Count ? ", so a filter doesn't find the rest" : null)}." : null)</span>
     <button type="button" id="@($"{id}-columns")" class="@(!Current.Layout.IsDefault || Current.Empty.Count > 0 ? "changed" : null)" aria-haspopup="dialog" @onclick="() => Open(Tool.Columns)">Columns</button>
     @if (CanGroup)
     {
@@ -277,7 +278,7 @@ else if (!IsGroups)
             if (firstRender) await Script.WatchCellsAsync(grid, self = DotNetObjectReference.Create(this));
             var layout = Current.Layout;
             // There is nothing to undo on a grid that has never had a layout
-            if (laidOut == loads || laidOut == 0 && layout.Widths.Count == 0 && layout.FrozenTo == null) return;
+            if (laidOut == loads || laidOut == 0 && layout.Widths.Count == 0 && Result.Frozen(Current) == 0) return;
             laidOut = loads;
             await Script.LayOutAsync(grid, [.. columns.Select(c => layout.Widths.TryGetValue(c.Column.ColumnName, out var width) ? width : (int?)null)], Result.Frozen(Current));
         }
@@ -379,7 +380,7 @@ else if (!IsGroups)
             ColumnFilterMenu.ColumnAction.MoveLeft => MoveAsync(at, at - 1),
             ColumnFilterMenu.ColumnAction.MoveRight => MoveAsync(at, at + 1),
             ColumnFilterMenu.ColumnAction.Freeze => SetAsync(Current with { Layout = layout with { FrozenTo = name } }),
-            ColumnFilterMenu.ColumnAction.Unfreeze => SetAsync(Current with { Layout = layout with { FrozenTo = null } }),
+            ColumnFilterMenu.ColumnAction.Unfreeze => SetAsync(Current with { Layout = layout with { FrozenTo = Result.FrozenTo == null ? null : string.Empty } }),
             ColumnFilterMenu.ColumnAction.Hide => columns.Count > 1 ? SetAsync(Current.Hide(name)) : Task.CompletedTask,
             ColumnFilterMenu.ColumnAction.Group => GroupAsync(new GridGrouping([name], [])),
             ColumnFilterMenu.ColumnAction.CopyCell => CopyAsync(() => Result.Text(from.Column, from.Row!), "the cell"),

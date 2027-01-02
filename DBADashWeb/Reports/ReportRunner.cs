@@ -26,6 +26,12 @@ public sealed record RunResult(int Index, ReportResult Result, IReadOnlyList<Dat
     /// <summary>The columns that the filter looks in, or null for all that are shown</summary>
     public IReadOnlySet<string>? FilterColumns { get; init; }
 
+    /// <summary>Which of the report's views it is, where its columns aren't the usual ones.  They have a layout of their own</summary>
+    public string? View { get; init; }
+
+    /// <summary>The last of the columns that stay in view, until someone chooses</summary>
+    public string? FrozenTo { get; init; }
+
     /// <summary>The columns to show: the usual ones, less any that were hidden, and then any others that were chosen.  In the order that was chosen, if one was</summary>
     public IReadOnlyList<ReportColumn> Shown(GridState state)
     {
@@ -36,7 +42,7 @@ public sealed record RunResult(int Index, ReportResult Result, IReadOnlyList<Dat
     /// <summary>How many of the columns that are shown stay in view.  If the last of them is hidden, the ones before it still do</summary>
     public int Frozen(GridState state)
     {
-        if (state.Layout.FrozenTo is not { } last) return 0;
+        if ((state.Layout.FrozenTo ?? FrozenTo) is not { Length: > 0 } last) return 0;
         var shown = Shown(state).Select(c => c.Column.ColumnName).ToList();
         if (shown.IndexOf(last) is >= 0 and var at) return at + 1;
         var all = state.Layout.Arrange([.. Result.Columns, .. Result.HiddenColumns]).Select(c => c.Column.ColumnName).ToList();
@@ -67,7 +73,9 @@ public sealed record RunResult(int Index, ReportResult Result, IReadOnlyList<Dat
         var rows = Matching(filter, state).ToList();
         var table = Result.Table;
         if (rows.Count != table.Rows.Count) table = rows.Count == 0 ? table.Clone() : rows.CopyToDataTable();
-        var result = new ReportResult(table, layout, Result.Name);
+        // The rows can be copies, in the same order
+        var cells = table.Rows.Cast<DataRow>().Zip(rows).ToDictionary(r => r.First, r => Result.GetCells(r.Second) ?? []);
+        var result = new ReportResult(table, layout, Result.Name, row => cells[row]);
         var columns = result.Columns.Concat(result.HiddenColumns).ToDictionary(c => c.Column.ColumnName);
         var shown = Shown(state).Select(c => columns.GetValueOrDefault(c.Column.ColumnName)).OfType<ReportColumn>().ToList();
         result.Columns.Clear();
@@ -86,7 +94,7 @@ public sealed class ReportRunner(Repository repository, ReportCatalogue catalogu
     /// <summary>The most rows of each result to read.  More than anyone would look through, and few enough to hold for everyone using the app.</summary>
     public const int MaxRows = 10_000;
 
-    /// <summary>The most to read where only the largest are kept, as the procedure returns them in any order</summary>
+    /// <summary>The most to read where there are fewer to show than the procedure returns: only the largest, or a row for each instance</summary>
     private const int MaxRowsToSort = 100_000;
 
     private const string InsightSeverity = "InsightSeverity";
@@ -124,15 +132,18 @@ public sealed class ReportRunner(Repository repository, ReportCatalogue catalogu
 
         var parameters = ReportParameters.Get(request, scope);
         if (behaviour != null) await behaviour.AddParametersAsync(Run, parameters, request, scope);
-        var data = await repository.RunReportAsync(report.QualifiedProcedureName, parameters, behaviour?.SortBy == null ? MaxRows : MaxRowsToSort, token);
+        var data = await repository.RunReportAsync(report.QualifiedProcedureName, parameters, behaviour?.ReadsMore == true ? MaxRowsToSort : MaxRows, token);
         var tables = data.Results.Tables.Cast<DataTable>().ToList();
         var insights = new List<PerformanceInsightItem>();
+        ReportShape? shape = null;
         if (behaviour != null)
         {
             if (behaviour.SortBy is { } sortBy) tables[0] = await Task.Run(() => Largest(tables[0], sortBy), token);
             await behaviour.CompleteAsync(Run, request, scope, tables[0]);
             insights.AddRange(await TryAsync(() => behaviour.GetInsightsAsync(repository, request, tables[0], token), token));
             behaviour.Describe(request, scope, layout.Results[0]);
+            shape = await Task.Run(() => behaviour.Arrange(request, scope, tables[0], layout.Results[0]), token);
+            if (shape != null) tables[0] = shape.Table;
         }
         if (report.ShowInsights)
         {
@@ -146,7 +157,7 @@ public sealed class ReportRunner(Repository repository, ReportCatalogue catalogu
 
         var run = await Task.Run(() =>
         {
-            var results = tables.Select((table, index) => Prepare(request, scope, layout, table, index, patching)).ToList();
+            var results = tables.Select((table, index) => Prepare(request, scope, layout, table, index, patching, index == 0 ? shape : null)).ToList();
             var charts = ReportChart.FromLayout(layout, tables, ReportParameters.Options(request, scope), Local(scope.FromUtc, scope), Local(scope.ToUtc, scope));
             return new ReportRun(request, scope, layout, results, charts, report.ShowInfoMessages ? data.Messages : [], insights,
                 report.Charts?.Any(c => c.Metric != null) == true ? "This report also has charts of performance metrics, which the web app doesn't have yet." : null);
@@ -186,7 +197,7 @@ public sealed class ReportRunner(Repository repository, ReportCatalogue catalogu
         return sorted;
     }
 
-    private RunResult Prepare(ReportRequest request, ReportScope scope, ReportLayout layout, DataTable table, int index, PatchingThresholds? patching)
+    private RunResult Prepare(ReportRequest request, ReportScope scope, ReportLayout layout, DataTable table, int index, PatchingThresholds? patching, ReportShape? shape = null)
     {
         var definition = request.Report.CustomReportResults?.GetValueOrDefault(index);
         if (!layout.Results.TryGetValue(index, out var resultLayout)) layout.Results[index] = resultLayout = new ReportResultLayout();
@@ -223,7 +234,7 @@ public sealed class ReportRunner(Repository repository, ReportCatalogue catalogu
             if (has == null) continue;
             foreach (var row in table.Rows.Cast<DataRow>().Where(r => !has(r))) row[name] = DBNull.Value;
         }
-        var cells = request.Report.SchemaName == "dbo" ? SystemReportCells.Find(request.Report.ProcedureName, table, () => patching, Local(DateTime.UtcNow, scope)) : null;
+        var cells = shape != null ? row => shape.Cells.GetValueOrDefault(row) ?? [] : request.Report.SchemaName == "dbo" ? SystemReportCells.Find(request.Report.ProcedureName, table, () => patching, Local(DateTime.UtcNow, scope)) : null;
         var result = new ReportResult(table, resultLayout, $"Result{index + 1}", cells, keepButtons: true);
         // A link the Windows app has and the web app doesn't: a button with nothing behind it
         result.Columns.RemoveAll(c => c.Layout.IsLink && !links.ContainsKey(c.Column.ColumnName) && table.Rows.Count > 0
@@ -231,7 +242,7 @@ public sealed class ReportRunner(Repository repository, ReportCatalogue catalogu
 
         IReadOnlyList<DataRow> rows = request.Filters?.GetValueOrDefault(index) is { Length: > 0 } filter ? table.Select(filter) : [.. table.Rows.Cast<DataRow>()];
         var descriptions = (definition?.Columns ?? []).Where(c => !string.IsNullOrEmpty(c.Value.Description)).ToDictionary(c => c.Key, c => c.Value.Description);
-        return new RunResult(index, result, rows, links, descriptions, actions) { RepeatedTimes = repeatedTimes, FilterColumns = (request.Report as WebReport)?.Behaviour?.FilterColumns };
+        return new RunResult(index, result, rows, links, descriptions, actions) { RepeatedTimes = repeatedTimes, FilterColumns = (request.Report as WebReport)?.Behaviour?.FilterColumns, View = shape?.View, FrozenTo = shape?.FrozenTo };
     }
 
     /// <summary>The UTC dates that are the same as another one in a time zone, as they can't be told apart once they are changed to it</summary>

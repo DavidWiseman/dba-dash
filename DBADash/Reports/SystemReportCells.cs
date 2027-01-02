@@ -7,7 +7,9 @@ namespace DBADash.Reports
     /// <summary>How a cell is shown where it depends on its row</summary>
     /// <param name="Status">The status colour (the GUI's DBADashStatusEnum), or null to leave it as it is</param>
     /// <param name="Format">The number format, or null for the column's</param>
-    public record SystemReportCell(int? Status, string Format = null);
+    /// <param name="Bold">Show it in bold</param>
+    /// <param name="Tip">What there is to say about it, for somewhere that can show it when it is pointed at</param>
+    public record SystemReportCell(int? Status, string Format = null, bool Bold = false, string Tip = null);
 
     /// <summary>
     /// Colours and formats of system reports that depend on more than one column, or on settings, so don't fit the highlighting rules in a

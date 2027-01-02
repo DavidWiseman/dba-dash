@@ -44,14 +44,14 @@ public static class TabReports
             "Files" => [DBFilesReport.ReportInstance],
             "DB Space" => [DBSpaceReport.Instance],
             "Snapshot Summary" => one ? [SchemaSnapshots] : [SchemaSnapshotSummary],
-            "DB Configuration" => [DatabaseConfiguration, DatabaseConfigurationHistory],
+            "DB Configuration" => [DatabaseConfigurationReport.Report, DatabaseConfigurationHistory],
             "DB Options" => one ? [DatabaseOptionsReport.DetailInstance] : [DatabaseOptionsReport.SummaryInstance],
             "QS" => one ? [QueryStoreOptions] : [QueryStoreSummary],
             "Service Broker" => [ServiceBrokerReport.ReportInstance],
             "Info" => [Info],
             "Instance Metadata" => one ? [InstanceMetadataReport.HistoryInstance] : [InstanceMetadataReport.Instance],
-            "Configuration" => [Configuration, ConfigurationHistory],
-            "Trace Flags" => [TraceFlags, TraceFlagHistory],
+            "Configuration" => [ConfigurationReport.Report, ConfigurationHistory],
+            "Trace Flags" => [TraceFlagsReport.Report, TraceFlagHistory],
             "Hardware" => [Hardware, HardwareHistory],
             "SQL Patching" => [SQLPatchingReport.Instance],
             "SQL Agent Alerts" => [AgentAlerts],
@@ -130,6 +130,13 @@ public static class TabReports
     {
         ReportName = name, SchemaName = "dbo", ProcedureName = procedure, QualifiedProcedureName = "dbo." + procedure, Params = Parameters(parameters), CustomReportResults = Results(name, columns)
     };
+
+    /// <summary>A report that leaves out Azure SQL Database, as its tab does in the Windows app</summary>
+    private static WebReport NotAzure(WebReport report)
+    {
+        report.AppliesTo = CustomReport.InstanceApplicability.RegularOnly;
+        return report;
+    }
 
     /// <summary>One of the Windows app's reports with a link that only the web app has</summary>
     /// <param name="after">The column to have it after</param>
@@ -302,9 +309,6 @@ public static class TabReports
     private static readonly WebReport SchemaSnapshotSummary = Report("Schema Snapshots", "DDLSnapshotInstanceSummary_Get", InstancesCsv,
         Column("InstanceGroupName", "Instance", new SystemDrillDownLinkColumnInfo { ReportFactory = () => SchemaSnapshots, ColumnToParameterMap = new Dictionary<string, string> { ["@InstanceGroupName"] = "InstanceGroupName" }, ChildPanelTitle = "Schema Snapshots: {InstanceGroupName}" }));
 
-    private static readonly Picker ConfiguredOnly = Picker.CreateBooleanPicker("@ConfiguredOnly", "Changed from default only", defaultValue: true, menuBar: true);
-
-    private static readonly WebReport DatabaseConfiguration = WithPicker(Report("Database Configuration", "DBConfiguration_Get", InstancesCsv + ",@ConfiguredOnly BIT,@DatabaseID INT", Column("InstanceGroupName", "Instance"), Column("DB", "Database"), Column("name")), ConfiguredOnly);
     private static readonly WebReport DatabaseConfigurationHistory = Report("Database Configuration History", "DBConfigurationHistory_Get", InstancesCsv + ",@DatabaseID INT", Column("InstanceGroupName", "Instance"), Column("DB", "Database"), Column("name"));
 
     private static readonly WebReport QueryStoreOptions = Report("Query Store", "DatabaseQueryStoreOptions_Get", "@InstanceGroupName NVARCHAR,@DatabaseID INT", Column("name", "Database"), Column("desired_state_desc", "Desired State"), Column("actual_state_desc", "Actual State"), Hidden("SnapshotAge"));
@@ -315,13 +319,8 @@ public static class TabReports
 
     private static readonly WebReport Info = Report("Info", "InstanceInfo_Get", "@InstanceID INT", Column("Name"), Column("Value"));
 
-    private static readonly WebReport Configuration = WithPicker(Report("Configuration", "Configuration_Get", InstancesCsv + ",@ConfiguredOnly BIT,@AdviceOnly BIT",
-        Column("InstanceDisplayName", "Instance"), Column("name", "Setting"), Column("value", "Value"), Column("default_value", "Default"), Column("ConfigurationNotice", "Notice"), Column("IsDefault", "Is Default")), ConfiguredOnly,
-        Picker.CreateBooleanPicker("@AdviceOnly", "With advice only", defaultValue: false, menuBar: true));
-
-    private static readonly WebReport ConfigurationHistory = Report("Configuration History", "SysConfigHistory_Get", InstancesCsv, Column("InstanceDisplayName", "Instance"), Column("name", "Setting"), Column("value", "Value"), Column("new_value", "New Value"), Column("ValidFrom"), Column("ValidTo", "Changed"));
-    private static readonly WebReport TraceFlags = Report("Trace Flags", "TraceFlags_Get", InstancesCsv, Column("InstanceDisplayName", "Instance"), Column("TraceFlag", "Trace Flag", format: "0"), Column("ValidFrom", "Since"));
-    private static readonly WebReport TraceFlagHistory = Report("Trace Flag History", "TraceFlagHistory_Get", InstancesCsv, Column("InstanceDisplayName", "Instance"), Column("TraceFlag", "Trace Flag", format: "0"), Column("Change"), Column("ChangeDate", "Date"));
+    private static readonly WebReport ConfigurationHistory = NotAzure(Report("Configuration History", "SysConfigHistory_Get", InstancesCsv, Column("InstanceDisplayName", "Instance"), Column("name", "Setting"), Column("value", "Value"), Column("new_value", "New Value"), Column("ValidFrom"), Column("ValidTo", "Changed")));
+    private static readonly WebReport TraceFlagHistory = NotAzure(Report("Trace Flag History", "TraceFlagHistory_Get", InstancesCsv, Column("InstanceDisplayName", "Instance"), Column("TraceFlag", "Trace Flag", format: "0"), Column("Change"), Column("ChangeDate", "Date")));
 
     private static readonly WebReport Hardware = Report("Hardware", "Hardware_Get", InstancesCsv, Column("InstanceDisplayName", "Instance"), Column("SystemManufacturer", "Manufacturer"), Column("SystemProductName", "Model"), Column("ProcessorNameString", "Processor"), Column("SQLVersion", "SQL Version"),
         Column("cpu_count", "CPU Count"), Column("PhysicalMemoryGB", "Physical Memory (GB)"), Column("BufferPoolMB", "Buffer Pool (MB)"), Hidden("os_priority_class1"), Hidden("os_priority_class"));
@@ -375,12 +374,6 @@ public static class TabReports
     private static WebReport WithPointLink(LinkColumnInfo link, WebReport report)
     {
         report.PointLinks = [link];
-        return report;
-    }
-
-    private static WebReport WithPicker(WebReport report, params Picker[] pickers)
-    {
-        report.Pickers = [.. pickers];
         return report;
     }
 

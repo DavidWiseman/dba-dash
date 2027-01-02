@@ -10,7 +10,7 @@ public sealed class GridLayouts(PageScript script)
     private readonly Dictionary<string, GridLayout> layouts = [];
 
     /// <summary>What to keep the layout of a report's result under</summary>
-    public static string NameOf(ReportRequest request, RunResult result) => $"{request.Report.SchemaName}.{request.Report.ProcedureName}/{request.Report.ReportName}#{result.Index}";
+    public static string NameOf(ReportRequest request, RunResult result) => $"{request.Report.SchemaName}.{request.Report.ProcedureName}/{request.Report.ReportName}#{result.Index}{(result.View == null ? null : $"/{result.View}")}";
 
     public async Task LoadAsync()
     {

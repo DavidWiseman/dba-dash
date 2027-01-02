@@ -30,6 +30,12 @@ On Object Execution, click an object to show its chart above the list, and choos
 
 Waits has a row for each type of wait, under a chart of them all over time. Click a wait, in the list or in the chart, to add a chart of it, and choose what is in that with Measures. Close its chart, or click it in the list again, to take it away. Baseline works as it does on Object Execution: the dashed line on the chart of all the waits is what they came to in total. Waits that there were only some of in the baseline are at the end of the list. Help opens a page about the wait on sqlskills.com.
 
+Configuration has a row for each instance and a column for each setting, to compare them. Bold is a value that has been changed from the default, and the colors are advice: point at a value to read it. Set View to List for a row for each setting, with the advice in words, which is how a single instance starts. Show chooses between all settings, the ones that have been changed, and those with advice as well. In the list that is for each instance. With a column for each setting, a setting is there if it is to be shown for any of the instances. Azure SQL databases are left out, as these settings can't be changed there.
+
+DB Configuration is the same for the database scoped configurations, with a row for each database, including Azure SQL databases. There is no advice for these: the color is for a value that has been changed. Databases that haven't changed any are only there with Show set to All settings.
+
+Trace Flags has a row for each instance and a column for each trace flag that is on for any of them, or a row for each one that is on with View set to List. The date is when it was first seen, and is left out for the ones that were on already when DBA Dash first collected them.
+
 Memory works like Waits, with a row for each memory clerk. Click a clerk, in the list or in the chart, to add a chart of it. Measure is what the charts are of, such as pages or AWE allocated, and Show is whether they have the average, the most or the least at each time. Only the averages add up to the total, as each clerk can have its most at a different time. Baseline compares the average pages. Use **Columns** for the other figures, such as the most AWE allocated.
 
 Under the clerks are the performance counters to do with memory, such as page life expectancy. Click a counter for a chart of it, which can have the average, the most and the least, and a baseline.

@@ -24,11 +24,16 @@ namespace DBADash.Reports
         /// <summary>The procedure returned more rows than were read</summary>
         public bool IsTruncated => Table.ExtendedProperties[TruncatedProperty] is true;
 
+        private readonly IReadOnlyDictionary<DataRow, Dictionary<string, SystemReportCell>> cells;
+
+        /// <summary>The cells of a row that are shown in their own way, by column name.  Null if the report doesn't have any</summary>
+        public Dictionary<string, SystemReportCell> GetCells(DataRow row) => cells?.GetValueOrDefault(row);
+
         /// <param name="getCells">The colours and formats that depend on the row, for a report that has any</param>
         /// <param name="keepButtons">Keep the columns that are only links, for somewhere they can be followed</param>
         public ReportResult(DataTable table, ReportResultLayout layout, string defaultName, Func<DataRow, Dictionary<string, SystemReportCell>> getCells = null, bool keepButtons = false)
         {
-            var cells = getCells == null ? null : table.Rows.Cast<DataRow>().ToDictionary(r => r, getCells);
+            cells = getCells == null ? null : table.Rows.Cast<DataRow>().ToDictionary(r => r, getCells);
             Table = table;
             Name = string.IsNullOrEmpty(layout?.Name) ? defaultName : layout.Name;
             var columns = table.Columns.Cast<DataColumn>()
@@ -133,10 +138,15 @@ namespace DBADash.Reports
             return formattable.ToString(defaultFormat, CultureInfo.InvariantCulture);
         }
 
+        /// <summary>What there is to say about the cell besides its value, or null for nothing</summary>
+        public string GetTip(DataRow row) => GetCell(row)?.Tip;
+
         /// <summary>The cell's highlighting, or null for none</summary>
         public ReportCellStyle GetStyle(DataRow row)
         {
-            if (GetCell(row)?.Status is { } status) return ReportStatusColors.Get(status);
+            var cell = GetCell(row);
+            if (cell?.Status is { } status) return ReportStatusColors.Get(status) with { Bold = cell.Bold };
+            if (cell?.Bold == true) return new ReportCellStyle(Color.Empty, Color.Empty, true);
             var highlighting = Layout.Highlighting;
             if (highlighting == null) return null;
             var target = string.IsNullOrEmpty(highlighting.TargetColumn) ? Column.ColumnName : highlighting.TargetColumn;

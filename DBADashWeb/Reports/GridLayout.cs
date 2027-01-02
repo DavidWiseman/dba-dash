@@ -24,7 +24,7 @@ public sealed record GridLayout
     /// <summary>In pixels, for the columns that were given one</summary>
     public IReadOnlyDictionary<string, int> Widths { get; init; } = new Dictionary<string, int>();
 
-    /// <summary>The last of the columns that stay in view when the grid is scrolled sideways</summary>
+    /// <summary>The last of the columns that stay in view when the grid is scrolled sideways.  Null for the report's own, and empty for none</summary>
     public string? FrozenTo { get; init; }
 
     public bool IsDefault => Hidden.Count == 0 && Added.Count == 0 && Order.Count == 0 && Widths.Count == 0 && FrozenTo == null;
