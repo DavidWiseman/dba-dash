@@ -962,9 +962,13 @@ namespace DBADashGUI.Charts
             return rows
                 .Where(row => row[xColumn] != null && row[xColumn] != DBNull.Value &&
                               row[metricColumn] != null && row[metricColumn] != DBNull.Value)
-                .Select(row => TryCreateDateTimePoint(row, xColumn, metricColumn) is { Value: { } value } point && sizeColumn != null
-                    ? new SizedDateTimePoint(point.DateTime, value, TryConvertToDouble(row[sizeColumn], out var size) ? size : 0)
-                    : TryCreateDateTimePoint(row, xColumn, metricColumn))
+                .Select(row =>
+                {
+                    var point = TryCreateDateTimePoint(row, xColumn, metricColumn);
+                    return sizeColumn != null && point is { Value: { } value }
+                        ? new SizedDateTimePoint(point.DateTime, value, TryConvertToDouble(row[sizeColumn], out var size) ? size : 0)
+                        : point;
+                })
                 .Where(point => point != null)
                 .OrderBy(point => point.DateTime)
                 .ToArray();

@@ -236,7 +236,7 @@
     }
     @if (detail is { } under)
     {
-        <ReportView @key="under" Name="@under.Name" Request="under.Request" Scope="Scope" Dark="Dark" History="History" Entry="@Entry" OnNavigate="OnNavigate" OnDates="OnDates" OnClose="CloseDetail" />
+        <ReportView @key="under" Name="@under.Name" Request="under.Request" Scope="DetailScope" RenewDates="RenewDetailDates" ScopeNow="ScopeNow" Dark="Dark" History="History" Entry="@Entry" OnNavigate="OnNavigate" OnDates="OnDates" OnClose="CloseDetail" />
     }
     @switch (viewer)
     {
@@ -281,6 +281,8 @@
     [Parameter, EditorRequired] public ReportScope Scope { get; set; } = null!;
     /// <summary>Moves dates like the last hour on to now, which loads what they are for.  False if they are the same, so there is only this to load</summary>
     [Parameter] public Func<bool>? RenewDates { get; set; }
+    /// <summary>What the page is for, with dates like the last hour up to now, for what is under this to be refreshed without this being loaded again</summary>
+    [Parameter] public Func<ReportScope>? ScopeNow { get; set; }
     [Parameter] public bool Dark { get; set; }
     [Parameter] public EventCallback<LinkTarget.Node> OnNavigate { get; set; }
     /// <summary>To show other dates, in UTC</summary>
@@ -334,6 +336,11 @@
 
     /// <summary>What was opened from the rows, and is under them</summary>
     private ReportDetail? detail;
+
+    /// <summary>The dates it was refreshed for.  Only for it, and until the page has others</summary>
+    private (ReportDetail Detail, ReportScope Page, ReportScope Scope)? renewed;
+
+    private ReportScope DetailScope => renewed is { } last && last.Detail == detail && last.Page == Scope ? last.Scope : Scope;
 
     /// <summary>The chart of the Metrics tab that the settings of are open</summary>
     private int? setting;
@@ -504,6 +511,15 @@
             Keep();
         }
         return RenewDates?.Invoke() == true ? Task.CompletedTask : LoadAsync(again: true);
+    }
+
+    /// <summary><see cref="RenewDates"/> for what is under this.  The page's would load this again too</summary>
+    private bool RenewDetailDates()
+    {
+        if (detail == null || ScopeNow?.Invoke() is not { } now || now == DetailScope) return false;
+        renewed = (detail, Scope, now);
+        StateHasChanged();
+        return true;
     }
 
     /// <summary>The instance that it is of, which can be one that was opened from a report of several</summary>

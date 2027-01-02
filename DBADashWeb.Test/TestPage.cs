@@ -41,6 +41,25 @@ internal sealed class TestPage(IServiceProvider services) : Renderer(services, N
         return found;
     }
 
+    /// <summary>The components of a type, with what they were given</summary>
+    public List<T> Components<T>() where T : IComponent
+    {
+        var found = new List<T>();
+        Find(root);
+        return found;
+
+        void Find(int component)
+        {
+            var frames = GetCurrentRenderTreeFrames(component);
+            for (var i = 0; i < frames.Count; i++)
+            {
+                if (frames.Array[i].FrameType != RenderTreeFrameType.Component) continue;
+                if (frames.Array[i].Component is T of) found.Add(of);
+                Find(frames.Array[i].ComponentId);
+            }
+        }
+    }
+
     public Element Single(string name, string? text = null) => Elements().Single(e => e.Name == name && (text == null || e.Text.Trim() == text));
 
     /// <summary>The box in a label that starts with some text</summary>

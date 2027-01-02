@@ -78,6 +78,44 @@ public class QueryStoreDrillDownTests
         Assert.AreEqual(1, host.Reads);
     }
 
+    [TestMethod]
+    public async Task Refresh_IsUpToNowForOnlyWhatIsUnderTheList()
+    {
+        var host = new Host();
+        var page = await OpenAsync(host);
+        var opened = host.Scope;
+        await ClickAsync(page, "12");
+        await host.MovedAsync();
+        Assert.AreEqual(opened, Under().Scope, "The same dates as the list it was opened from");
+
+        host.Later();
+        await RefreshUnderAsync();
+        Assert.AreEqual(host.ScopeNow(), Under().Scope);
+        Assert.AreEqual(opened, page.Components<ReportView>()[0].Scope);
+        Assert.AreEqual(1, host.Reads, "The list isn't read again");
+
+        // Another is opened from the list, so has its dates
+        await ClickAsync(page, "11");
+        await host.MovedAsync();
+        Assert.AreEqual(opened, Under().Scope);
+
+        // The page's dates are for all of it
+        await RefreshUnderAsync();
+        host.Later();
+        host.Scope = host.ScopeNow();
+        await host.Render();
+        await Task.Delay(100);
+        Assert.AreEqual(host.Scope, Under().Scope);
+        Assert.AreEqual(2, host.Reads);
+
+        ReportView Under() => page.Components<ReportView>()[1];
+        async Task RefreshUnderAsync()
+        {
+            await page.SendAsync(page.Elements().Last(e => e.Name == "button" && e.Text.Trim() == "Refresh"), "onclick", new MouseEventArgs());
+            await Task.Delay(100);
+        }
+    }
+
     private static List<TestPage.Element> Reports(TestPage page) => page.Elements().Where(e => e.Name == "article").ToList();
     private static List<string> Current(TestPage page) => page.Elements().Where(e => e.Name == "tr" && e.Attributes.GetValueOrDefault("class") as string == "current").Select(e => e.Text).ToList();
     private static Task ClickAsync(TestPage page, string link, int which = 0) => page.SendAsync(page.Elements().Where(e => e.Name == "button" && e.Attributes.GetValueOrDefault("class") as string == "link" && e.Text.Trim() == link).ElementAt(which), "onclick", new MouseEventArgs());
@@ -99,6 +137,7 @@ public class QueryStoreDrillDownTests
     private sealed class Host
     {
         private readonly List<string> keys = [string.Empty];
+        private readonly ReportScope first;
 
         public Host()
         {
@@ -115,12 +154,16 @@ public class QueryStoreDrillDownTests
             });
             var root = TreeBuilder.Build("DBADashDB", [new InstanceRow(1, "SQL1", "SQL1", false) { MajorVersion = 16, CanRead = true }], []);
             Scope = new ReportScope(root.Children.Single(c => c.Kind == NodeKind.Instance), DateTime.UtcNow.AddHours(-1), DateTime.UtcNow, TimeZoneInfo.Utc) { AppliesTo = (_, _) => true };
+            first = Scope;
         }
 
         public int Reads { get; private set; }
         public Navigation Address { get; }
         public ReportRequest Request { get; }
-        public ReportScope Scope { get; }
+        public ReportScope Scope { get; set; }
+        private TimeSpan later;
+        public void Later() => later += TimeSpan.FromMinutes(5);
+        public ReportScope ScopeNow() => first with { FromUtc = first.FromUtc + later, ToUtc = first.ToUtc + later };
         public PageHistory History { get; } = new();
         public Func<Task> Render { get; set; } = null!;
 
@@ -163,6 +206,7 @@ public class QueryStoreDrillDownTests
             builder.AddComponentParameter(2, nameof(ReportView.Scope), Host.Scope);
             builder.AddComponentParameter(3, nameof(ReportView.History), Host.History);
             builder.AddComponentParameter(4, nameof(ReportView.Entry), Host.History.Current);
+            builder.AddComponentParameter(5, nameof(ReportView.ScopeNow), (Func<ReportScope>)Host.ScopeNow);
             builder.CloseComponent();
         }
     }

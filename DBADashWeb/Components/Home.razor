@@ -155,7 +155,7 @@
                             }
                             @foreach (var request in requests)
                             {
-                                <ReportView @key="@((selected.Path, tab, request.Report.ReportName))" Request="request" Scope="current" RenewDates="RenewDates" Dark="@(theme == "Dark")" OnNavigate="NavigateAsync" OnDates="SetDates" History="history" Choices="choices" Entry="@history.Current" />
+                                <ReportView @key="@((selected.Path, tab, request.Report.ReportName))" Request="request" Scope="current" RenewDates="RenewDates" ScopeNow="ScopeNow" Dark="@(theme == "Dark")" OnNavigate="NavigateAsync" OnDates="SetDates" History="history" Choices="choices" Entry="@history.Current" />
                             }
                         }
                     }
@@ -324,9 +324,14 @@
     /// <summary>What the tab's reports are for.  A new one loads them again.</summary>
     private void SetScope()
     {
-        if (selected == null) return;
+        if (selected != null) scope = ScopeNow();
+    }
+
+    /// <summary>With dates like the last hour up to now</summary>
+    private ReportScope ScopeNow()
+    {
         var dates = range.At(DateTime.UtcNow);
-        scope = new ReportScope(selected, dates.FromUtc, dates.ToUtc, zone) { AppliesTo = Catalogue.AppliesTo };
+        return new ReportScope(selected!, dates.FromUtc, dates.ToUtc, zone) { AppliesTo = Catalogue.AppliesTo };
     }
 
     /// <summary>For the last hour, and so on, to be the last hour from now</summary>
