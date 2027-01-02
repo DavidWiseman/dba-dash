@@ -141,6 +141,32 @@ public partial class RepositorySqlTests
     }
 
     [TestMethod]
+    public async Task Metrics_CountersThatArentInTheListAreLookedUpOnce()
+    {
+        var page = await OpenAsync(ByInstance("SQL1"));
+        var node = page.Node("SQL1");
+        var request = new[] { Chart(@"Gone\One"), Chart(@"Gone\Two"), Chart(Batches) }.Aggregate(Metrics(page, node), (r, metric) => MetricsReport.Add(r, metric)!);
+        var calls = new List<string>();
+        var charts = await MetricsReport.Report.Behaviour!.LoadChartsAsync(async (procedure, parameters) =>
+        {
+            lock (calls) calls.Add(procedure);
+            await Task.Yield();
+            return await page.Repository.QueryAsync(procedure, parameters);
+        }, request, page.Scope(node), [], null);
+        Assert.AreEqual(1, calls.Count(c => c == "dbo.PerformanceCounterSummary_Get"));
+        CollectionAssert.AreEqual(new[] { false, false, true }, charts.Select(c => c.HasData).ToArray());
+    }
+
+    [TestMethod]
+    public async Task Metrics_AChartWithoutCountersHasATitle()
+    {
+        var page = await OpenAsync(ByInstance("SQL1"));
+        var node = page.Node("SQL1");
+        var run = await page.RunAsync(MetricsReport.Add(Metrics(page, node), new PerformanceCounterMetric())!, node);
+        Assert.IsTrue(run.Charts.Single() is { Title: "Counters", Owner: 0, HasData: false, Message.Length: > 0 });
+    }
+
+    [TestMethod]
     public async Task Metrics_ResourceGovernorWithoutMetricsCanStillBeClosed()
     {
         var page = await OpenAsync(ByInstance("SQL1"));

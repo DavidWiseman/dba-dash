@@ -36,9 +36,29 @@ namespace DBADashGUI
                 SerializationBinder = Binder,
                 ObjectCreationHandling = ObjectCreationHandling.Replace
             }) ?? throw new JsonSerializationException("The saved view is empty.");
-            view.Metrics = (view.Metrics ?? new List<IMetric>()).Where(m => m != null).ToList();
+            view.Metrics = WithoutNulls(view.Metrics);
+            // Neither app saves these as null, but anyone can write a view
+            foreach (var metric in view.Metrics)
+            {
+                switch (metric)
+                {
+                    case PerformanceCounterMetric counters:
+                        counters.Counters = WithoutNulls(counters.Counters);
+                        break;
+                    case ResourceGovernorResourcePoolMetric pools:
+                        pools.MetricsToDisplay = WithoutNulls(pools.MetricsToDisplay);
+                        pools.RowPercentages ??= new Dictionary<string, float>();
+                        break;
+                    case ResourceGovernorWorkloadGroupsMetric groups:
+                        groups.MetricsToDisplay = WithoutNulls(groups.MetricsToDisplay);
+                        groups.RowPercentages ??= new Dictionary<string, float>();
+                        break;
+                }
+            }
             return view;
         }
+
+        private static List<T> WithoutNulls<T>(List<T> list) where T : class => (list ?? new List<T>()).Where(i => i != null).ToList();
 
         /// <summary>A copy to change, where what is shown has to stay as it is</summary>
         public static T Copy<T>(T metric) where T : IMetric => (T)Deserialize(new MetricsView { Metrics = { metric } }.Serialize()).Metrics[0];

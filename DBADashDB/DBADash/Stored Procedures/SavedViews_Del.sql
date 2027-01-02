@@ -1,4 +1,4 @@
-CREATE PROC DBADash.SavedViews_Del(
+﻿CREATE PROC DBADash.SavedViews_Del(
 	@UserID INT,
 	@ViewType TINYINT,
 	@Name NVARCHAR(50)

@@ -652,16 +652,29 @@
         return await Queue.RunAsync(() => (drawing.Baseline?.AddBaseline?.Invoke(loaded.Charts) ?? loaded.Charts).Select((chart, index) =>
         {
             token.ThrowIfCancellationRequested();
-            var title = chart.Title ?? chart.Config.ChartTitle;
-            if (!chart.HasData) return new ChartImage(title, null, [], false, null, 0, 0, string.Empty, null, [], chart.Owner, chart.Message);
+            try
+            {
+                return Draw(chart, index);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return WithoutPicture(chart, Errors.Describe(ex)); // The others can still be shown
+            }
+        }).ToList(), token);
+
+        static ChartImage WithoutPicture(ReportChart chart, string? message) => new(chart.Title ?? chart.Config.ChartTitle, null, [], false, null, 0, 0, string.Empty, null, [], chart.Owner, message);
+
+        ChartImage Draw(ReportChart chart, int index)
+        {
+            if (!chart.HasData) return WithoutPicture(chart, chart.Message);
             var isPie = chart.Config is DBADashGUI.Charts.PieChartConfiguration;
             var height = isPie ? size.PieSize(columns) : ChartSpace.Height;
             var width = isPie ? height : size.ChartWidth(columns, index == 0 ? firstSpan : 1);
             var points = ReportLinks.ForPoints(chart, loaded, Catalogue);
             var drawn = chart.Render(width, height, fore, back, withPoints: true, size.Scale(width), points?.IsFor);
-            return new ChartImage(title, "data:image/png;base64," + Convert.ToBase64String(drawn.Png), drawn.Legend, isPie, JsonSerializer.Serialize(drawn.Points, PointsJson), width, height,
+            return new ChartImage(chart.Title ?? chart.Config.ChartTitle, "data:image/png;base64," + Convert.ToBase64String(drawn.Png), drawn.Legend, isPie, JsonSerializer.Serialize(drawn.Points, PointsJson), width, height,
                 Guid.NewGuid().ToString("N"), points?.Link, drawn.Rows, chart.Owner);
-        }).ToList(), token);
+        }
     }
 
     private async Task ShowAsync(ReportRequest request, bool isNew)

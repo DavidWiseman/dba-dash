@@ -22,9 +22,9 @@
 <label title="Views are shared with the Windows app">View
     <select value="@Selected" disabled="@Disabled" @onchange="OpenAsync">
         <option value="@None">@(View == null && MetricsReport.Charts(Request).Count > 0 ? "(Not saved)" : "(None)")</option>
-        @if (View != null && Selected == None)
+        @if (Selected == Missing)
         {
-            <option value="@Missing" disabled>@View.Name</option>
+            <option value="@Missing" disabled>@View!.Name</option>
         }
         @foreach (var group in views.Select((view, index) => (view, index)).GroupBy(v => v.view.IsGlobal))
         {
@@ -80,7 +80,9 @@ else if (asking == Ask.Delete && View is { } delete)
     private ViewName? last;
 
     private ViewName? View => MetricsReport.View(Request);
-    private int Selected => View is { } view ? views.ToList().FindIndex(v => v.IsGlobal == view.IsGlobal && v.Name.Equals(view.Name, StringComparison.OrdinalIgnoreCase)) : None;
+
+    /// <summary>Missing if the one that is open isn't there any more, or they haven't loaded yet.  As None, choosing (None) to close it would change nothing</summary>
+    private int Selected => View is not { } view ? None : views.ToList().FindIndex(v => v.IsGlobal == view.IsGlobal && v.Name.Equals(view.Name, StringComparison.OrdinalIgnoreCase)) is >= 0 and var index ? index : Missing;
 
     protected override Task OnInitializedAsync() => LoadAsync();
 

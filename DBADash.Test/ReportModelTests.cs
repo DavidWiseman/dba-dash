@@ -185,6 +185,24 @@ namespace DBADash.Test
         }
 
         [TestMethod]
+        public void SavedView_NullsAreLeftOut()
+        {
+            var view = MetricsView.Deserialize("""
+                {"$type":"DBADashGUI.MetricsSavedView, DBADash","Metrics":[null,
+                {"$type":"DBADashGUI.PerformanceCounterMetric, DBADash","Counters":null},
+                {"$type":"DBADashGUI.PerformanceCounterMetric, DBADash","Title":" ","Counters":[null,{"$type":"DBADashGUI.Performance.Counter, DBADash","ObjectName":"A","CounterName":"B","InstanceName":""}]},
+                {"$type":"DBADashGUI.ResourceGovernorResourcePoolMetric, DBADash","MetricsToDisplay":null,"RowPercentages":null},
+                {"$type":"DBADashGUI.ResourceGovernorWorkloadGroupsMetric, DBADash","MetricsToDisplay":[null,"cpu_cores"],"RowPercentages":null}]}
+                """);
+            Assert.AreEqual(4, view.Metrics.Count);
+            Assert.AreEqual(0, ((PerformanceCounterMetric)view.Metrics[0]).Counters.Count);
+            Assert.AreEqual(@"A\B", ((PerformanceCounterMetric)view.Metrics[1]).Counters.Single().FullName);
+            Assert.AreEqual(@"A\B", ((PerformanceCounterMetric)view.Metrics[1]).GetTitle(), "A blank title is as good as none");
+            Assert.IsTrue(view.Metrics[2] is ResourceGovernorResourcePoolMetric { MetricsToDisplay.Count: 0, RowPercentages: not null });
+            CollectionAssert.AreEqual(new[] { "cpu_cores" }, ((ResourceGovernorWorkloadGroupsMetric)view.Metrics[3]).MetricsToDisplay);
+        }
+
+        [TestMethod]
         public void SavedView_OnlyHasWhatViewsAreMadeOf()
         {
             foreach (var type in new[] { "System.IO.FileInfo, System.IO.FileSystem", "DBADashGUI.CustomReports.CustomReport, DBADash", "System.Collections.Generic.Dictionary`2[[System.String, mscorlib],[System.Object, mscorlib]], mscorlib" })

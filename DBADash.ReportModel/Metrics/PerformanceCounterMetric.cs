@@ -42,7 +42,7 @@ namespace DBADashGUI
 
         public string Title { get; set; } = string.Empty;
 
-        public string GetTitle() => string.IsNullOrEmpty(Title) && (Counters != null) ? string.Join(", ", Counters.Select(c => c.FullName).Distinct().Order()) : Title;
+        public string GetTitle() => string.IsNullOrWhiteSpace(Title) && (Counters != null) ? string.Join(", ", Counters.Select(c => c.FullName).Distinct().Order()) : Title;
 
         /// <summary>What is shown of one of the counters.  One with nothing chosen has the chart's own, which is how older views have them</summary>
         public IReadOnlyList<string> GetAggregates(Counter counter)

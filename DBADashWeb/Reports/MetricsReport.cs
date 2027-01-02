@@ -167,7 +167,10 @@ public sealed class MetricsReport : ReportBehaviour
     public override async Task<List<ReportChart>> LoadChartsAsync(PerformanceReportCharts.RunProcedure run, ReportRequest request, ReportScope scope, IReadOnlyList<DataRow> rows, ReportRun? shown)
     {
         if (scope.InstanceID is not { } instanceID) return [];
-        var charts = new MetricCharts(run, FindAsync, instanceID, scope.InstanceDatabaseID, scope.FromUtc, scope.ToUtc, scope.Zone);
+        // The list doesn't have those that are left out of it or that weren't searched for.  Read once, for all of the charts that need it
+        var listed = new Lazy<Dictionary<string, int>>(() => Find(rows));
+        var all = new Lazy<Task<Dictionary<string, int>>>(FindAllAsync);
+        var charts = new MetricCharts(run, async names => names.All(listed.Value.ContainsKey) ? listed.Value : await all.Value, instanceID, scope.InstanceDatabaseID, scope.FromUtc, scope.ToUtc, scope.Zone);
         var before = shown == null ? [] : Charts(shown.Request).ToList();
         var loaded = await Task.WhenAll(Charts(request).Select(async (metric, i) =>
         {
@@ -181,6 +184,7 @@ public sealed class MetricsReport : ReportBehaviour
         // Each has at least one, as that is where it is closed or set up.  The others are shown if it can't be loaded
         async Task<List<ReportChart>> GetAsync(IMetric metric)
         {
+            if (metric is PerformanceCounterMetric { Counters.Count: 0 }) return [Empty(metric) with { Message = "There are no counters in this chart." }];
             try
             {
                 var of = await charts.GetAsync(metric);
@@ -192,18 +196,15 @@ public sealed class MetricsReport : ReportBehaviour
             }
         }
 
-        // The list doesn't have those that are left out of it or that weren't searched for
-        async Task<IReadOnlyDictionary<string, int>> FindAsync(IReadOnlyCollection<string> names)
+        async Task<Dictionary<string, int>> FindAllAsync()
         {
-            var found = Find(rows);
-            if (names.All(found.ContainsKey)) return found;
-            var all = await run("dbo.PerformanceCounterSummary_Get",
+            var table = await run("dbo.PerformanceCounterSummary_Get",
             [
                 new SqlParameter("@InstanceID", instanceID), new SqlParameter("@FromDate", SqlDbType.DateTime2) { Value = scope.FromUtc }, new SqlParameter("@ToDate", SqlDbType.DateTime2) { Value = scope.ToUtc },
                 new SqlParameter("@IncludeCurrentValue", false)
             ]);
-            CountersReport.AddFullName(all);
-            return Find(all.Rows.Cast<DataRow>());
+            CountersReport.AddFullName(table);
+            return Find(table.Rows.Cast<DataRow>());
         }
 
         static Dictionary<string, int> Find(IEnumerable<DataRow> rows)
@@ -216,7 +217,7 @@ public sealed class MetricsReport : ReportBehaviour
 
     private static ReportChart Empty(IMetric metric) => new(metric switch
     {
-        PerformanceCounterMetric counters => counters.GetTitle(),
+        PerformanceCounterMetric counters => counters.GetTitle() is { Length: > 0 } title ? title : "Counters", // The title is where its buttons are
         ResourceGovernorResourcePoolMetric => "Resource Pools",
         ResourceGovernorWorkloadGroupsMetric => "Workload Groups",
         ObjectExecutionMetric { Source: ObjectExecutionMetric.ExecutionStatsSources.Queries } => "Query Stats",

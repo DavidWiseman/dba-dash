@@ -1,4 +1,4 @@
-CREATE PROC DBADash.SavedViews_Upd(
+﻿CREATE PROC DBADash.SavedViews_Upd(
 	@UserID INT,
 	@Name NVARCHAR(50),
 	@ViewType TINYINT,
