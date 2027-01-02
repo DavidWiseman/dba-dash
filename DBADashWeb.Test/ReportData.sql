@@ -66,6 +66,15 @@ END
 INSERT INTO dbo.InstanceCounters(InstanceID,CounterID) SELECT InstanceID, @Counter FROM dbo.Instances;
 INSERT INTO dbo.PerformanceCounters(InstanceID,CounterID,SnapshotDate,Value) SELECT I.InstanceID, @Counter, M.t, 100 + M.n * 3 + I.InstanceID FROM dbo.Instances I CROSS JOIN @Minute M;
 
+DECLARE @MemoryCounter INT = (SELECT CounterID FROM dbo.Counters WHERE object_name = 'Memory Manager' AND counter_name = 'Total Server Memory (KB)' AND instance_name = '');
+IF @MemoryCounter IS NULL
+BEGIN
+	INSERT INTO dbo.Counters(object_name,counter_name,instance_name) VALUES('Memory Manager','Total Server Memory (KB)','');
+	SET @MemoryCounter = SCOPE_IDENTITY();
+END
+INSERT INTO dbo.InstanceCounters(InstanceID,CounterID) SELECT InstanceID, @MemoryCounter FROM dbo.Instances;
+INSERT INTO dbo.PerformanceCounters(InstanceID,CounterID,SnapshotDate,Value) SELECT I.InstanceID, @MemoryCounter, M.t, 8000000 + M.n * 100 FROM dbo.Instances I CROSS JOIN @Minute M;
+
 INSERT INTO dbo.DBObjects(DatabaseID,ObjectType,object_id,SchemaName,ObjectName,IsActive) SELECT DatabaseID, 'P', 1001, 'dbo', 'Order_Get', 1 FROM dbo.Databases WHERE database_id = 5;
 INSERT INTO dbo.ObjectExecutionStats(InstanceID,ObjectID,SnapshotDate,PeriodTime,total_worker_time,total_elapsed_time,total_logical_reads,total_logical_writes,total_physical_reads,execution_count,IsCompile)
 SELECT D.InstanceID, O.ObjectID, M.t, 60000000, 5000000 + M.n * 90000, 9000000, 120000, 40, 900, 300, 0 FROM dbo.DBObjects O JOIN dbo.Databases D ON D.DatabaseID = O.DatabaseID CROSS JOIN @Minute M WHERE O.ObjectName = 'Order_Get';

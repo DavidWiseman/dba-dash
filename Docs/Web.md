@@ -30,7 +30,11 @@ On Object Execution, click an object to show its chart above the list, and choos
 
 Waits has a row for each type of wait, under a chart of them all over time. Click a wait, in the list or in the chart, to add a chart of it, and choose what is in that with Measures. Close its chart, or click it in the list again, to take it away. Baseline works as it does on Object Execution: the dashed line on the chart of all the waits is what they came to in total. Waits that there were only some of in the baseline are at the end of the list. Help opens a page about the wait on sqlskills.com.
 
-The baseline, the measures and the wait or object that you choose on Waits and Object Execution are still chosen when you go to another tab and come back, and for other instances, until you close or reload the page. An object is only still chosen where you chose it, as other instances don't have the same ones.
+Memory works like Waits, with a row for each memory clerk. Click a clerk, in the list or in the chart, to add a chart of it. Measure is what the charts are of, such as pages or AWE allocated, and Show is whether they have the average, the most or the least at each time. Only the averages add up to the total, as each clerk can have its most at a different time. Baseline compares the average pages. Use **Columns** for the other figures, such as the most AWE allocated.
+
+Under the clerks are the performance counters to do with memory, such as page life expectancy. Click a counter for a chart of it, which can have the average, the most and the least, and a baseline.
+
+The baseline, the measures and the wait, memory clerk, counter or object that you choose on Waits, Memory and Object Execution are still chosen when you go to another tab and come back, and for other instances, until you close or reload the page. An object is only still chosen where you chose it, as other instances don't have the same ones.
 
 On Slow Queries, click a group to split it by the next thing (instance, database, app, client, object and so on), and a count to list the queries it counted. In that list, the object opens Object Execution. **While Running** (or the session ID) opens each running queries snapshot taken while the query ran, with its waits and plan at the time.
 

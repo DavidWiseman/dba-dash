@@ -46,7 +46,7 @@ namespace DBADash.Reports
 
         /// <summary>All of the waits, stacked by type</summary>
         /// <param name="from">The period, in the time zone of the chart's dates</param>
-        public static ChartConfiguration GetConfig(DateTime from, DateTime to, int dateGroupingMinutes) => New(from, to, dateGroupingMinutes) with
+        public static ChartConfiguration GetConfig(DateTime from, DateTime to, int dateGroupingMinutes) => PeriodChart.New(TimeColumn, from, to, dateGroupingMinutes) with
         {
             MetricColumn = WaitTime,
             SeriesColumn = "WaitType",
@@ -67,7 +67,7 @@ namespace DBADash.Reports
             {
                 Axis(Rate, "ms/sec"), Axis(Average, "Avg (ms)"), Axis(Total, "Total (sec)"), Axis(Percent, "Signal Wait %") with { MaxLimit = 100 }, Axis(Tasks, "Waiting Tasks")
             }.Where(a => shown.Any(m => m.Axis == a.Name)).ToArray();
-            return New(from, to, dateGroupingMinutes) with
+            return PeriodChart.New(TimeColumn, from, to, dateGroupingMinutes) with
             {
                 MetricColumns = shown.Select(m => m.Column).ToArray(),
                 ChartType = ChartTypes.Line,
@@ -85,24 +85,6 @@ namespace DBADash.Reports
         /// <summary>The periods compared to, as a line over the chart of all of the waits at what they came to</summary>
         /// <param name="periods">The procedure's totals for each period, with the dates moved to line up with the period viewed</param>
         /// <param name="average">Draw a straight line at the average instead</param>
-        public static List<ChartOverlayData> GetTotalBaseline(ChartConfiguration config, IReadOnlyList<DataTable> periods, bool average) => ChartBaseline.GetOverlays(config with
-        {
-            MetricColumn = null,
-            SeriesColumn = null,
-            MetricColumns = new[] { WaitTime },
-            SeriesNames = new Dictionary<string, string> { { WaitTime, "Total" } },
-            SeriesStyles = new Dictionary<string, ChartSeriesStyle> { { WaitTime, ChartSeriesStyle.FromColor(DashColors.Gray4) } }
-        }, periods, average);
-
-        private static ChartConfiguration New(DateTime from, DateTime to, int dateGroupingMinutes) => new()
-        {
-            XColumn = TimeColumn,
-            LegendPosition = LegendPosition.Bottom,
-            XAxisMin = from,
-            XAxisMax = to,
-            FixXAxisToRange = true,
-            GeometrySize = 0,
-            DateUnit = TimeSpan.FromMinutes(dateGroupingMinutes)
-        };
+        public static List<ChartOverlayData> GetTotalBaseline(ChartConfiguration config, IReadOnlyList<DataTable> periods, bool average) => PeriodChart.GetTotalBaseline(config, WaitTime, periods, average);
     }
 }

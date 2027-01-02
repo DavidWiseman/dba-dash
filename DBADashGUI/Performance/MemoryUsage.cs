@@ -1,4 +1,6 @@
-﻿using DBADashGUI.Charts;
+﻿using DBADash.PerformanceInsights;
+using DBADash.Reports;
+using DBADashGUI.Charts;
 using DBADashGUI.Theme;
 using LiveChartsCore;
 using LiveChartsCore.SkiaSharpView;
@@ -10,6 +12,7 @@ using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using LiveChartsCore.Measure;
 
@@ -21,10 +24,15 @@ namespace DBADashGUI.Performance
         {
             InitializeComponent();
             pieChart1.EnableCustomTooltips();
+            tsCompare = new CompareButton(this, () => InstanceID);
+            tsCompare.SelectionChanged += (_, _) => RefreshData();
+            tsCompare.AverageChanged += (_, _) => RefreshClerkLineChart();
+            toolStrip1.Items.Add(tsCompare);
             // Separate chart from chartClerk so the two views don't share axes/legend/context menu state
             chartStacked = new LiveChartsCore.SkiaSharpView.WinForms.CartesianChart { Dock = DockStyle.Fill, Visible = false };
             splitContainer1.Panel1.Controls.Add(chartStacked);
             chartStacked.BringToFront();
+            loading = new LoadingOverlay(splitContainer1.Panel1);
             foreach (var (measure, alias) in StackedMeasures)
             {
                 tsStacked.DropDownItems.Add(new ToolStripMenuItem(alias, null, TsStackedMeasure_Click) { Tag = measure });
@@ -44,6 +52,14 @@ namespace DBADashGUI.Performance
         };
 
         private readonly LiveChartsCore.SkiaSharpView.WinForms.CartesianChart chartStacked;
+        private readonly CompareButton tsCompare;
+        private readonly LoadingOverlay loading;
+        private DataGridViewColumn[] compareColumns;
+
+        /// <summary>Counts the loads, so that one overtaken by a newer one isn't shown</summary>
+        private int chartVersion;
+
+        private int clerksVersion;
         private string stackedMeasure = "pages_kb";
         private const int StackedTopClerks = 10;
         private const int StackedMaxColumns = 65;
@@ -101,6 +117,9 @@ namespace DBADashGUI.Performance
                 tsDateGroup.Visible = value is ChartViews.MemoryClerk or ChartViews.Stacked;
                 tsAgg.Visible = value is ChartViews.MemoryClerk or ChartViews.Stacked;
                 tsPieChart.Enabled = value != ChartViews.Pie;
+                tsCompare.Visible = value != ChartViews.PerformanceCounter; // It has its own
+                // To be docked first: a chart is put behind it when it's first shown, which would have the performance counter's own toolbar under it
+                toolStrip1.SendToBack();
             }
         }
 
@@ -112,6 +131,7 @@ namespace DBADashGUI.Performance
 
         public void RefreshData()
         {
+            tsCompare.Refreshed();
             isClerksRefreshed = false;
             isCountersRefreshed = false;
             isConfigRefreshed = false;
@@ -181,9 +201,33 @@ namespace DBADashGUI.Performance
             }
         }
 
-        private void RefreshClerks()
+        private async void RefreshClerks()
         {
-            var dt = GetMemoryUsage();
+            var version = ++clerksVersion;
+            isClerksRefreshed = true;
+            DataTable dt;
+            try
+            {
+                var (instanceId, from, to) = (InstanceID, DateRange.FromUTC, DateRange.ToUTC);
+                var (source, windows) = GetCompareWindows(from, to);
+                var fetch = Task.Run(() => GetMemoryUsage(instanceId, from, to));
+                var periods = await Task.WhenAll(windows.Select(w => Task.Run(() => GetMemoryUsage(source.InstanceFor(instanceId), w.From, w.To))));
+                dt = await fetch;
+                if (version != clerksVersion || IsDisposed) return;
+                if (windows.Count > 0) MemoryBaseline.Add(dt, periods);
+            }
+            catch (Exception ex)
+            {
+                if (version != clerksVersion || IsDisposed) return;
+                isClerksRefreshed = false;
+                CommonShared.ShowExceptionDialog(ex, "Error loading memory usage");
+                return;
+            }
+            ShowClerks(dt);
+        }
+
+        private void ShowClerks(DataTable dt)
+        {
             dgv.AutoGenerateColumns = false;
             if (dgv.Columns.Count == 0)
             {
@@ -192,6 +236,12 @@ namespace DBADashGUI.Performance
                 dgv.Columns.Add(new DataGridViewTextBoxColumn() { Name = "colPagesPct", HeaderText = "Pages % (Current)", DataPropertyName = "Pct", DefaultCellStyle = new DataGridViewCellStyle() { Format = "P1" } });
                 dgv.Columns.Add(new DataGridViewLinkColumn() { HeaderText = "Pages KB (Max)", DataPropertyName = "max_pages_kb", DefaultCellStyle = Common.DataGridViewNumericCellStyleNoDigits, LinkColor = DashColors.LinkColor, SortMode = DataGridViewColumnSortMode.Automatic, ToolTipText = "Max memory usage in KB for each memory clerk within the selected date range" });
                 dgv.Columns.Add(new DataGridViewLinkColumn() { HeaderText = "Pages KB (Avg)", DataPropertyName = "avg_pages_kb", DefaultCellStyle = Common.DataGridViewNumericCellStyleNoDigits, LinkColor = DashColors.LinkColor, SortMode = DataGridViewColumnSortMode.Automatic, ToolTipText = "Average memory usage in KB for each memory clerk within the selected date range" });
+                compareColumns = new DataGridViewColumn[]
+                {
+                    new DataGridViewTextBoxColumn() { HeaderText = "Pages KB (Baseline Avg)", DataPropertyName = MemoryBaseline.ComparePrefix + MemoryBaseline.AvgPages, DefaultCellStyle = Common.DataGridViewNumericCellStyleNoDigits, ToolTipText = "Average memory usage in KB for each memory clerk in the baseline.  The median, where the baseline is several weeks.  Blank if the clerk wasn't there at the end of the baseline period" },
+                    new DataGridViewTextBoxColumn() { HeaderText = "Pages KB (Diff Avg %)", DataPropertyName = MemoryBaseline.DiffPrefix + MemoryBaseline.AvgPages, DefaultCellStyle = new DataGridViewCellStyle() { Format = "P1" }, ToolTipText = "How much the average has changed from the baseline" }
+                };
+                dgv.Columns.AddRange(compareColumns);
                 dgv.Columns.Add(new DataGridViewLinkColumn() { HeaderText = "Pages KB (Min)", DataPropertyName = "min_pages_kb", DefaultCellStyle = Common.DataGridViewNumericCellStyleNoDigits, LinkColor = DashColors.LinkColor, SortMode = DataGridViewColumnSortMode.Automatic, ToolTipText = "Minimum memory usage in KB for each memory clerk within the selected date range" });
                 dgv.Columns.Add(new DataGridViewLinkColumn() { Name = "colVirtualMemoryCommitted", HeaderText = "Virtual Memory Committed KB (Current)", DataPropertyName = "virtual_memory_committed_kb", DefaultCellStyle = Common.DataGridViewNumericCellStyleNoDigits, LinkColor = DashColors.LinkColor, SortMode = DataGridViewColumnSortMode.Automatic, ToolTipText = "Virtual memory committed in KB for each memory clerk from the latest snapshot within the selected date range" });
                 dgv.Columns.Add(new DataGridViewLinkColumn() { HeaderText = "Virtual Memory Committed KB (Max)", DataPropertyName = "max_virtual_memory_committed_kb", DefaultCellStyle = Common.DataGridViewNumericCellStyleNoDigits, LinkColor = DashColors.LinkColor, Visible = false, SortMode = DataGridViewColumnSortMode.Automatic, ToolTipText = "Max virtual memory committed in KB for each memory clerk within the selected date range" });
@@ -213,6 +263,7 @@ namespace DBADashGUI.Performance
                 dgv.Columns.Add(new DataGridViewTextBoxColumn() { Name = "colDescription", HeaderText = "Description", DataPropertyName = "MemoryClerkDescription", ToolTipText = "Description of the memory clerk" });
                 dgv.ApplyTheme();
             }
+            foreach (var column in compareColumns) column.Visible = dt.Columns.Contains(column.DataPropertyName);
             dgv.DataSource = new DataView(dt);
 
             dgv.AutoResizeColumns(DataGridViewAutoSizeColumnsMode.DisplayedCells);
@@ -220,7 +271,6 @@ namespace DBADashGUI.Performance
             {
                 ShowPie(ref dt);
             }
-            isClerksRefreshed = true;
         }
 
         private void ShowPie(ref DataTable dt)
@@ -278,14 +328,14 @@ namespace DBADashGUI.Performance
             DBADashGUI.Charts.ChartLegends.SetConfigured(pieChart1, LiveChartsCore.Measure.LegendPosition.Bottom);
         }
 
-        public DataTable GetMemoryUsage()
+        private static DataTable GetMemoryUsage(int instanceId, DateTime from, DateTime to)
         {
             using var cn = new SqlConnection(Common.ConnectionString);
             using var cmd = new SqlCommand("dbo.MemoryUsage_Get", cn) { CommandType = CommandType.StoredProcedure };
             using var da = new SqlDataAdapter(cmd);
-            cmd.Parameters.AddWithValue("InstanceID", InstanceID);
-            cmd.Parameters.AddWithValue("FromDate", DateRange.FromUTC);
-            cmd.Parameters.AddWithValue("ToDate", DateRange.ToUTC);
+            cmd.Parameters.AddWithValue("InstanceID", instanceId);
+            cmd.Parameters.AddWithValue("FromDate", from);
+            cmd.Parameters.AddWithValue("ToDate", to);
             var dt = new DataTable();
             da.Fill(dt);
             DateHelper.ConvertUTCToAppTimeZone(ref dt);
@@ -364,7 +414,7 @@ namespace DBADashGUI.Performance
             ShowMemoryUsageForClerk();
         }
 
-        private void ShowMemoryUsageForClerk(string format = "N0")
+        private void ShowMemoryUsageForClerk()
         {
             if (string.IsNullOrEmpty(selectedClerk))
             {
@@ -372,43 +422,13 @@ namespace DBADashGUI.Performance
                 return;
             }
             ChartView = ChartViews.MemoryClerk;
-
-            var dt = GetMemoryClerkUsage(selectedClerk, dateGrouping, tsAgg.Text, selectedCounter);
-            if (dt.Rows.Count > MaxChartPoints)
+            var (clerk, measure, name) = (selectedClerk, selectedCounter, selectedCounterAlias);
+            // The clerk can be one that isn't among the largest
+            DrawChart(chartClerk, measure, int.MaxValue, (table, periods, from, to, grouping) =>
             {
-                MessageBox.Show("Max Chart points exceeded.  Please select a narrower date range or increase the date grouping.", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                return;
-            }
-            var columns = new Dictionary<string, ColumnMetaData>
-            {
-                {selectedCounter, new ColumnMetaData{Name=selectedCounterAlias,IsVisible=true } }
-            };
-            chartClerk.Series = Array.Empty<ISeries>();
-            chartClerk.XAxes = Array.Empty<Axis>();
-
-            var labelPaint = DBADashUser.SelectedTheme.ThemeIdentifier == ThemeType.Dark
-                ? new SolidColorPaint(DashColors.White.ToSKColor())
-                : new SolidColorPaint(DashColors.TrimbleBlueDark.ToSKColor());
-            var labelFontSize = DBADashUser.ChartAxisLabelFontSize;
-            var nameFontSize = DBADashUser.ChartAxisNameFontSize;
-
-            chartClerk.YAxes = new[]
-            {
-                new Axis
-                {
-                    MinLimit = 0,
-                    Labeler = val => val.ToString(format),
-                    LabelsPaint = labelPaint,
-                    TextSize = labelFontSize,
-                    NamePaint = labelPaint,
-                    NameTextSize = nameFontSize,
-                    TicksPaint = new SolidColorPaint(new SKColor(0xCC, 0xCC, 0xCC)),
-                    SubticksPaint = new SolidColorPaint(new SKColor(0xE0, 0xE0, 0xE0))
-                }
-            };
-
-            chartClerk.AddDataTable(dt, columns, "SnapshotDate", false);
-            tsAgg.Enabled = dateGrouping > 0;
+                var config = MemoryChart.GetClerkConfig(measure, from, to, grouping) with { SeriesNames = new Dictionary<string, string> { { measure, name } } };
+                return (MemoryChart.GetClerk(table, measure, clerk), config, PeriodChart.GetBaseline(config, periods.Select(p => MemoryChart.GetClerk(p, measure, clerk)).ToList(), tsCompare.Average));
+            });
         }
 
         private void ShowStackedMemoryUsage()
@@ -419,48 +439,76 @@ namespace DBADashGUI.Performance
                 item.Checked = (string)item.Tag == stackedMeasure;
             }
 
-            var dt = GetMemoryClerkUsageStacked(dateGrouping, tsAgg.Text, stackedMeasure);
-            var points = dt.AsEnumerable().Select(r => r["SnapshotDate"]).Distinct().Count();
-            if (points > MaxChartPoints)
+            var measure = stackedMeasure;
+            var alias = StackedMeasures.First(m => m.Measure == measure).Alias;
+            var agg = tsAgg.Text;
+            DrawChart(chartStacked, measure, StackedTopClerks, (table, periods, from, to, grouping) =>
             {
-                MessageBox.Show("Max Chart points exceeded.  Please select a narrower date range or increase the date grouping.", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                return;
-            }
-
-            var alias = StackedMeasures.First(m => m.Measure == stackedMeasure).Alias;
-            var config = new ChartConfiguration
-            {
-                XColumn = "SnapshotDate",
-                MetricColumn = stackedMeasure,
-                SeriesColumn = "MemoryClerkType",
-                ChartType = ChartTypes.StackedColumn,
-                LegendPosition = LegendPosition.Right,
-                XAxisMin = DateRange.FromUTC.ToAppTimeZone(),
-                XAxisMax = DateRange.ToUTC.ToAppTimeZone(),
-                YAxisLabel = dateGrouping > 0 ? $"{alias} ({tsAgg.Text})" : alias,
-                YAxisFormat = "N0",
-                YAxisMin = 0,
-                DateUnit = dateGrouping > 0 ? TimeSpan.FromMinutes(dateGrouping) : null
-            };
-            ChartHelper.UpdateChart(chartStacked, dt, config);
-            tsAgg.Enabled = dateGrouping > 0;
+                var config = MemoryChart.GetConfig(measure, from, to, grouping) with { LegendPosition = LegendPosition.Right, YAxisLabel = grouping > 0 ? $"{alias} ({agg})" : alias };
+                return (table, config, MemoryChart.GetTotalBaseline(config, periods, tsCompare.Average));
+            });
         }
 
-        private DataTable GetMemoryClerkUsageStacked(int? dateGrouping, string agg, string measure)
+        /// <summary>The periods compared to, in UTC, and where they come from</summary>
+        private (BaselineSource Source, List<(DateTime From, DateTime To)> Windows) GetCompareWindows(DateTime from, DateTime to)
+        {
+            // Only the median baseline can come from another instance or date
+            var source = tsCompare.Selection == ComparePeriods.Baseline ? BaselineSources.For(InstanceID) : BaselineSource.Default;
+            return (source, ComparePeriods.Windows(tsCompare.Selection, from, to, source));
+        }
+
+        /// <summary>Loads the memory clerks over time and in the periods compared to, and draws them</summary>
+        /// <param name="top">How many clerks to have apart from the rest</param>
+        /// <param name="build">Gets the chart from the clerks, those of each period, the dates it's for and the date grouping</param>
+        private async void DrawChart(LiveChartsCore.SkiaSharpView.WinForms.CartesianChart chart, string measure, int top,
+            Func<DataTable, IReadOnlyList<DataTable>, DateTime, DateTime, int, (DataTable Table, ChartConfiguration Config, List<ChartOverlayData> Baseline)> build)
+        {
+            tsAgg.Enabled = dateGrouping > 0;
+            var version = ++chartVersion;
+            try
+            {
+                loading.Show();
+                var (instanceId, grouping, agg, from, to) = (InstanceID, dateGrouping, tsAgg.Text, DateRange.FromUTC, DateRange.ToUTC);
+                var (source, windows) = GetCompareWindows(from, to);
+                var fetch = Task.Run(() => GetMemoryClerkUsageStacked(instanceId, from, to, TimeSpan.Zero, grouping, agg, measure, top));
+                // All of the clerks for the periods compared to, as it's their total that's drawn.  Snapshots aren't at the same second in each, so they are by the minute at least
+                var periods = await Task.WhenAll(windows.Select(w => Task.Run(() => GetMemoryClerkUsageStacked(source.InstanceFor(instanceId), w.From, w.To, from - w.From, Math.Max(1, grouping), agg, measure, int.MaxValue))));
+                var dt = await fetch;
+                if (version != chartVersion || IsDisposed) return;
+                if (dt.AsEnumerable().Select(r => r[MemoryChart.TimeColumn]).Distinct().Count() > MaxChartPoints)
+                {
+                    MessageBox.Show("Max Chart points exceeded.  Please select a narrower date range or increase the date grouping.", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return;
+                }
+                var (table, config, baseline) = build(dt, periods, PeriodChart.First(dt, MemoryChart.TimeColumn, from.ToAppTimeZone()), to.ToAppTimeZone(), grouping);
+                ChartHelper.UpdateChart(chart, table, config, baseline);
+            }
+            catch (Exception ex)
+            {
+                if (version == chartVersion && !IsDisposed) CommonShared.ShowExceptionDialog(ex, "Error loading memory usage");
+            }
+            finally
+            {
+                if (version == chartVersion && !IsDisposed) loading.Hide();
+            }
+        }
+
+        /// <param name="shift">What to move the dates by, for a period compared to</param>
+        private static DataTable GetMemoryClerkUsageStacked(int instanceId, DateTime from, DateTime to, TimeSpan shift, int dateGrouping, string agg, string measure, int top)
         {
             using var cn = new SqlConnection(Common.ConnectionString);
             using var cmd = new SqlCommand("dbo.MemoryClerkUsageStacked_Get", cn) { CommandType = CommandType.StoredProcedure };
             using var da = new SqlDataAdapter(cmd);
-            cmd.Parameters.AddWithValue("InstanceID", InstanceID);
-            cmd.Parameters.AddWithValue("FromDate", DateRange.FromUTC);
-            cmd.Parameters.AddWithValue("ToDate", DateRange.ToUTC);
+            cmd.Parameters.AddWithValue("InstanceID", instanceId);
+            cmd.Parameters.AddWithValue("FromDate", from);
+            cmd.Parameters.AddWithValue("ToDate", to);
             cmd.Parameters.AddWithValue("Mins", dateGrouping);
             cmd.Parameters.AddWithValue("Agg", agg);
             cmd.Parameters.AddWithValue("Measure", measure);
-            cmd.Parameters.AddWithValue("Top", StackedTopClerks);
+            cmd.Parameters.AddWithValue("Top", top);
             var dt = new DataTable();
             da.Fill(dt);
-            DateHelper.ConvertUTCToAppTimeZone(ref dt);
+            PeriodChart.LineUp(dt, MemoryChart.TimeColumn, shift, Math.Max(1, dateGrouping), date => date.ToAppTimeZone());
             return dt;
         }
 
@@ -474,24 +522,6 @@ namespace DBADashGUI.Performance
                 ApplyDefaultDateGrouping(ChartViews.Stacked);
             }
             ShowStackedMemoryUsage();
-        }
-
-        private DataTable GetMemoryClerkUsage(string clerk, int? dateGrouping, string agg, string measure)
-        {
-            using var cn = new SqlConnection(Common.ConnectionString);
-            using var cmd = new SqlCommand("dbo.MemoryClerkUsage_Get", cn) { CommandType = CommandType.StoredProcedure };
-            using var da = new SqlDataAdapter(cmd);
-            cmd.Parameters.AddWithValue("InstanceID", InstanceID);
-            cmd.Parameters.AddWithValue("FromDate", DateRange.FromUTC);
-            cmd.Parameters.AddWithValue("ToDate", DateRange.ToUTC);
-            cmd.Parameters.AddWithValue("MemoryClerkType", clerk);
-            cmd.Parameters.AddWithValue("Mins", dateGrouping);
-            cmd.Parameters.AddWithValue("Agg", agg);
-            cmd.Parameters.AddWithValue("Measure", measure);
-            var dt = new DataTable();
-            da.Fill(dt);
-            DateHelper.ConvertUTCToAppTimeZone(ref dt);
-            return dt;
         }
 
         private void TsExcel_Click(object sender, EventArgs e)

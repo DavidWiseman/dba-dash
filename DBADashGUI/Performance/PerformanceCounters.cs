@@ -25,93 +25,36 @@ namespace DBADashGUI.Performance
             this.Controls.Add(lblError);
             lblError.BringToFront();
             defaultAnimationSpeed = chart1.AnimationsSpeed;
-            CreateCompareMenu();
-        }
-
-        /// <summary>
-        /// The Compare To menu.  The period compared to is drawn over the chart as a dashed line for each series, in the series' colour.
-        /// Each is shifted to line up with the period viewed.  Set by the Tag: "None", "Previous", "Baseline" (median of the same time in the
-        /// last 4 weeks), or the offset in minutes.
-        /// </summary>
-        private void CreateCompareMenu()
-        {
-            foreach (var (text, tag) in ComparePeriods.Options)
+            tsCompare = new CompareButton(this, () => InstanceID);
+            tsCompare.SelectionChanged += (_, _) =>
             {
-                var item = new ToolStripMenuItem(text) { Tag = tag, Checked = tag == ComparePeriods.None };
-                item.Click += TsCompare_Click;
-                tsCompare.DropDownItems.Add(item);
-            }
-            tsCompare.DropDownItems.Add(tsBaselineSource);
-            tsBaselineSource.Click += (_, _) =>
-            {
-                // A change of source refreshes the baseline if it's already selected
-                var selected = compareSelection == ComparePeriods.Baseline;
-                if (BaselineSources.Pick(FindForm(), InstanceID) && !selected) SelectCompare(ComparePeriods.Baseline);
+                Metric.CompareSelection = tsCompare.Selection;
+                RefreshData();
             };
-            // The baseline says where it comes from, which depends on the instance
-            tsCompare.DropDownOpening += (_, _) =>
+            tsCompare.AverageChanged += (_, _) =>
             {
-                UpdateCompareMenuChecked();
-                tsBaselineSource.Enabled = InstanceID > 0;
+                Metric.CompareAverage = tsCompare.Average;
+                RefreshChart();
             };
-            baselineRefresh = new RefreshWhenShown(this, RefreshData);
-            BaselineSources.OnChanged(this, instanceId =>
-            {
-                if (IsDisposed || instanceId != InstanceID || compareSelection != ComparePeriods.Baseline) return;
-                UpdateCompareMenuChecked();
-                baselineRefresh.Request();
-            });
-            tsCompare.DropDownItems.Add(new ToolStripSeparator());
-            tsCompareAverage.Click += TsCompareAverage_Click;
-            tsCompare.DropDownItems.Add(tsCompareAverage);
-            tsCompare.Text = "Baseline";
-            tsCompare.ToolTipText = "Baseline: a dashed line for the period compared to, lined up with the period viewed";
             toolStrip1.Items.Insert(toolStrip1.Items.IndexOf(tsConfigure) + 1, tsCompare);
         }
 
-        private readonly ToolStripDropDownButton tsCompare = new() { Image = Properties.Resources.Baseline_16x, ImageTransparentColor = System.Drawing.Color.Magenta, DisplayStyle = ToolStripItemDisplayStyle.Image };
-        private readonly ToolStripMenuItem tsBaselineSource = new("Another Server or Date...");
+        /// <summary>
+        /// The period compared to is drawn over the chart as a dashed line for each series, in the series' colour.  Each is shifted to line up with
+        /// the period viewed.
+        /// </summary>
+        private readonly CompareButton tsCompare;
 
-        /// <summary>For a baseline that now comes from somewhere else</summary>
-        private RefreshWhenShown baselineRefresh;
-
-        private readonly ToolStripMenuItem tsCompareAverage = new("Show Baseline as Average") { CheckOnClick = true };
-
-        /// <summary>The Compare To selection, kept with the chart's metric so it's saved with the view - see <see cref="CreateCompareMenu"/></summary>
+        /// <summary>The Compare To selection, kept with the chart's metric so it's saved with the view</summary>
         private string compareSelection => Metric.CompareSelection ?? ComparePeriods.None;
 
         /// <summary>Shows the saved Compare To selection on the menu</summary>
-        private void UpdateCompareMenuChecked()
-        {
-            if (tsCompare == null || tsCompareAverage == null) return;
-            foreach (var item in tsCompare.DropDownItems.OfType<ToolStripMenuItem>().Where(m => m != tsCompareAverage && m != tsBaselineSource))
-            {
-                item.Checked = (string)item.Tag == compareSelection;
-                if ((string)item.Tag == ComparePeriods.Baseline) item.Text = BaselineSources.CompareMenuText(InstanceID);
-            }
-            tsCompare.Text = compareSelection == ComparePeriods.None ? "Baseline" : "Baseline: " + tsCompare.DropDownItems.OfType<ToolStripMenuItem>().FirstOrDefault(m => m.Checked)?.Text;
-            tsCompareAverage.Checked = Metric.CompareAverage;
-        }
+        private void UpdateCompareMenuChecked() => tsCompare?.Set(Metric.CompareSelection, Metric.CompareAverage);
 
         /// <summary>The periods compared to, each shifted by the time between its start and the period viewed's start</summary>
         private readonly List<(DataTable Table, TimeSpan Shift)> comparePeriods = new();
 
         private TimeSpan defaultAnimationSpeed;
-
-        private void TsCompare_Click(object sender, EventArgs e) => SelectCompare((string)((ToolStripMenuItem)sender).Tag);
-
-        private void SelectCompare(string selection)
-        {
-            Metric.CompareSelection = selection;
-            UpdateCompareMenuChecked();
-            RefreshData();
-        }
-
-        private void TsCompareAverage_Click(object sender, EventArgs e)
-        {
-            Metric.CompareAverage = tsCompareAverage.Checked;
-            RefreshChart();
-        }
 
         private void UpdateLegendMenuChecked()
         {
@@ -201,7 +144,7 @@ namespace DBADashGUI.Performance
         /// <summary>Loads the counters and the periods compared to, then draws the chart.  A load overtaken by a newer one is not drawn.</summary>
         private async Task LoadAndDrawAsync()
         {
-            baselineRefresh?.Refreshed();
+            tsCompare.Refreshed();
             var version = ++refreshVersion;
             var (data, periods) = await GetPerformanceCountersAsync();
             if (version != refreshVersion || IsDisposed) return;

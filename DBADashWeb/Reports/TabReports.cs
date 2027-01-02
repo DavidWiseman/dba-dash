@@ -37,7 +37,7 @@ public static class TabReports
             "Spinlocks" => [SpinlockStatsReport.Instance],
             QueryStoreReports.TopQueriesTab => [QueryStoreReports.TopQueries],
             QueryStoreReports.ForcedPlansTab => [QueryStoreReports.ForcedPlans],
-            "Memory" => [MemoryClerks, MemoryUsage, MemoryConfiguration],
+            "Memory" => [MemoryReport.Report, CountersReport.Memory, MemoryConfiguration],
             "Resource Governor" => isConfiguration ? [ResourceGovernor] : [WorkloadGroups, ResourcePools],
             "Azure DB" => [AzureDatabase],
             "Pool" => [AzurePools],
@@ -215,14 +215,20 @@ public static class TabReports
         Column("SnapshotDate", "Date"), Hidden("Value_Total"), Column("Value_Min", "Min"), Column("Value_Avg", "Avg"), Column("Value_Max", "Max"), Column("Value_SampleCount", "Samples")),
         DateGrouping, Chart("", "SnapshotDate", ["Value_Avg", "Value_Max"]));
 
+    /// <summary>The columns of dbo.PerformanceCounterSummary_Get</summary>
+    /// <param name="link">What the counter opens</param>
+    internal static (string, ColumnMetadata)[] CounterColumns(LinkColumnInfo link) =>
+    [
+        Column("object_name", "Object"), Column("counter_name", "Counter", link),
+        Column("instance_name", "Counter Instance"), Column("CurrentValue", "Current"), Column("AvgValue", "Avg"), Column("MinValue", "Min"), Column("MaxValue", "Max"), Column("TotalValue", "Total"), Column("SampleCount", "Samples"),
+        Hidden("CriticalFrom"), Hidden("CriticalTo"), Hidden("WarningFrom"), Hidden("WarningTo"), Hidden("GoodFrom"), Hidden("GoodTo"), Hidden("StatusSort"), Hidden("Status")
+    ];
+
     private static readonly WebReport Metrics = Report("Metrics", "PerformanceCounterSummary_Get", InstanceAndDates + ",@Search NVARCHAR",
-        Column("object_name", "Object"),
-        Column("counter_name", "Counter", new SystemDrillDownLinkColumnInfo
+        CounterColumns(new SystemDrillDownLinkColumnInfo
         {
             ReportFactory = () => MetricHistory, ColumnToParameterMap = new Dictionary<string, string> { ["@CounterID"] = "CounterID", ["@InstanceID"] = "InstanceID" }, ChildPanelTitle = "{object_name} {counter_name} {instance_name}"
-        }),
-        Column("instance_name", "Counter Instance"), Column("CurrentValue", "Current"), Column("AvgValue", "Avg"), Column("MinValue", "Min"), Column("MaxValue", "Max"), Column("TotalValue", "Total"), Column("SampleCount", "Samples"),
-        Hidden("CriticalFrom"), Hidden("CriticalTo"), Hidden("WarningFrom"), Hidden("WarningTo"), Hidden("GoodFrom"), Hidden("GoodTo"), Hidden("StatusSort"), Hidden("Status"));
+        }));
 
     private static readonly (string, ColumnMetadata)[] RunningQueryCounts =
     [
@@ -250,12 +256,6 @@ public static class TabReports
         Hidden("SchemaName"), Hidden("ObjectName"), Hidden("BlockWaitTimeRecursiveMs"), Hidden("BlockCount"), Hidden("BlockWaitTimeMs"), Hidden("BlockWaitTime"), Hidden("database_names"), Hidden("client_interface_name"), Hidden("last_request_end_time_utc"), Hidden("last_request_duration"),
         Hidden("sleeping_session_idle_time_sec"), Hidden("sql_handle"), Hidden("plan_handle"), Hidden("Duration (ms)"), Hidden("wait_resource_type"), Hidden("wait_hobt"), Hidden("wait_hash"), Hidden("wait_slot"), Hidden("wait_is_compile"), Hidden("page_type"), Hidden("wait_db"), Hidden("wait_object"), Hidden("wait_file"),
         Hidden("login_time_utc"), Hidden("has_plan"), Hidden("has_live_profile"), Hidden("statement_start_offset"), Hidden("statement_end_offset"), Hidden("transaction_duration_ms"), Hidden("is_implicit_transaction"), Hidden("is_query_store_on"), Hidden("tempdb_allocations_mb"), Hidden("total_elapsed_time"), Hidden("TaskWaits"), Hidden("cursor_text"))));
-
-    private static readonly WebReport MemoryClerks = WithCharts(Report("Memory Clerks", "MemoryClerkUsageStacked_Get", InstanceAndDates),
-        new() { ["@Mins"] = scope => Math.Max(1, scope.DateGroupingMinutes()), ["@Agg"] = _ => "AVG" }, StackedChart("Memory clerks (KB)", "SnapshotDate", "pages_kb", "MemoryClerkType", "KB"));
-
-    private static readonly WebReport MemoryUsage = Report("Memory Usage", "MemoryUsage_Get", InstanceAndDates,
-        Column("MemoryClerkType", "Clerk"), Column("MemoryClerkDescription", "Description"), Column("pages_kb", "Pages (KB)"), Column("Pct", "%", format: "P1"), Column("avg_pages_kb", "Avg Pages (KB)"), Column("max_pages_kb", "Max Pages (KB)"), Column("min_pages_kb", "Min Pages (KB)"));
 
     private static readonly WebReport MemoryConfiguration = Report("Memory Configuration", "MemoryConfig_Get", "@InstanceID INT", Column("Config"), Column("Value"));
 

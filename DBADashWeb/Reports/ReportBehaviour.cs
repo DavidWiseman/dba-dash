@@ -42,6 +42,13 @@ public abstract class ReportBehaviour
     {
     }
 
+    /// <summary>As <see cref="AddParameters"/>, for parameters that have to be read from the repository</summary>
+    public virtual Task AddParametersAsync(PerformanceReportCharts.RunProcedure run, List<SqlParameter> parameters, ReportRequest request, ReportScope scope)
+    {
+        AddParameters(parameters, request, scope);
+        return Task.CompletedTask;
+    }
+
     /// <summary>Adds what the procedure doesn't return to its rows</summary>
     public virtual Task CompleteAsync(PerformanceReportCharts.RunProcedure run, ReportRequest request, ReportScope scope, DataTable table) => Task.CompletedTask;
 

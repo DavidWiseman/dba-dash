@@ -110,7 +110,7 @@ public sealed class ReportRunner(Repository repository, ReportCatalogue catalogu
         var behaviour = (report as WebReport)?.Behaviour;
         if (behaviour != null && shown?.Scope == scope && behaviour.HasSameRows(request, shown.Request))
         {
-            return shown with { Request = request, Charts = await behaviour.LoadChartsAsync(Run, request, scope, shown.Results[0].Rows) };
+            return shown with { Request = request, Charts = await behaviour.LoadChartsAsync(Run, request, scope, shown.Results[0].Rows), Note = behaviour.Note(request, scope, shown.Results[0].Rows.Count) };
         }
         if (report is WebReport { LoadCharts: { } load })
         {
@@ -123,7 +123,7 @@ public sealed class ReportRunner(Repository repository, ReportCatalogue catalogu
         }
 
         var parameters = ReportParameters.Get(request, scope);
-        behaviour?.AddParameters(parameters, request, scope);
+        if (behaviour != null) await behaviour.AddParametersAsync(Run, parameters, request, scope);
         var data = await repository.RunReportAsync(report.QualifiedProcedureName, parameters, behaviour?.SortBy == null ? MaxRows : MaxRowsToSort, token);
         var tables = data.Results.Tables.Cast<DataTable>().ToList();
         var insights = new List<PerformanceInsightItem>();
