@@ -37,6 +37,9 @@ public sealed partial class WebReport : SystemReport
     /// <summary>Whether to wait for the person to say that they want it, as it is work for the instance</summary>
     public bool RunsWhenAsked { get; init; }
 
+    /// <summary>Whether its links to reports open them under its rows, as those are work for the instance to get again</summary>
+    public bool OpensUnder { get; init; }
+
     /// <summary>What clicking a point of the charts opens.  A chart has the first that its data is right for</summary>
     public IReadOnlyList<LinkColumnInfo> PointLinks { get; set; } = [];
 

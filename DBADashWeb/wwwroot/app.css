@@ -76,6 +76,7 @@ main h1 { margin: 0; padding: 6px 10px; font-size: 14px; font-weight: 600; overf
 .tabs button[aria-selected=true] { color: var(--selected-fore); background: var(--selected-back); font-weight: 600; }
 #tab-page { flex: 1; overflow: auto; scrollbar-gutter: stable; padding: 12px; }
 .report + .report { margin-top: 20px; }
+.report.under { margin-top: 12px; padding-top: 10px; border-top: 2px solid var(--line); } .report.under:has(> .loading) { min-height: 75vh; } .report:has(> .report.under) > .grid > .table { max-height: 40vh; }
 .report-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-bottom: 6px; }
 .snapshots { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .snapshot { white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -125,6 +126,7 @@ main h1 { margin: 0; padding: 6px 10px; font-size: 14px; font-weight: 600; overf
 .tip[hidden], .tip-line[hidden] { display: none; }
 .tip .bold { font-weight: 700; padding: 0 4px 3px; } .tip .more { padding: 3px 4px 0; opacity: .8; }
 .tip-row { display: flex; gap: 6px; align-items: baseline; padding: 1px 4px; } .tip-row.on { font-weight: 700; background: var(--info-back); }
+.tip-row:not(.detail) + .detail { margin-top: 3px; padding-top: 4px; border-top: 1px solid var(--line); }
 .tip-row .key { flex: none; margin: 0; } .tip-row .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .tip-row .value { padding-left: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .tip-line { position: fixed; z-index: 9; width: 1px; pointer-events: none; background: var(--fore); opacity: .5; }
 .legend { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 4px 0 0; padding: 0; list-style: none; font-size: 12px; }

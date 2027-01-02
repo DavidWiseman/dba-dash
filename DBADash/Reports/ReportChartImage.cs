@@ -14,7 +14,7 @@ namespace DBADash.Reports
     /// What is where on a chart's image, for tooltips.  Positions are in pixels of the size the chart was asked for.  Names and Colors are of the
     /// series or slices, which the rest refer to by index.
     /// </summary>
-    public record ReportChartPoints(int Width, int Height, List<string> Names, List<string> Colors, List<ReportChartPointGroup> Groups, ReportChartPie Pie);
+    public record ReportChartPoints(int Width, int Height, List<string> Names, List<string> Colors, List<ReportChartPointGroup> Groups, ReportChartPie Pie, List<string> DetailNames = null);
 
     /// <summary>The points at one place on the X axis</summary>
     public record ReportChartPointGroup(double X, string Label, List<ReportChartPoint> Points);
@@ -22,7 +22,11 @@ namespace DBADash.Reports
     /// <param name="Top">Of the point, or its part of a stack</param>
     /// <param name="Bottom">The same as Top if it is only a point</param>
     /// <param name="Id">Of its row in <see cref="ReportChartImage.Rows"/>, or null if it can't be opened</param>
-    public record ReportChartPoint(int Series, string Value, double Top, double Bottom, int? Id = null);
+    /// <param name="Details">What else there is to say about it, in the order of <see cref="ReportChartPoints.DetailNames"/></param>
+    public record ReportChartPoint(int Series, string Value, double Top, double Bottom, int? Id = null, List<string> Details = null);
+
+    /// <summary>Something for a tooltip to say about a point besides its value, from its row</summary>
+    public sealed record ChartPointDetail(string Name, string Column, string Format);
 
     public record ReportChartPie(double CenterX, double CenterY, double InnerRadius, double Radius, List<ReportChartSlice> Slices);
 

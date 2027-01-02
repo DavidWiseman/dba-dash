@@ -76,6 +76,10 @@ public abstract class ReportBehaviour
     /// <param name="shown">For the same instance and dates, or null to load them all</param>
     public virtual Task<List<ReportChart>> LoadChartsAsync(PerformanceReportCharts.RunProcedure run, ReportRequest request, ReportScope scope, IReadOnlyList<DataRow> rows, ReportRun? shown) => LoadChartsAsync(run, request, scope, rows);
 
+    /// <summary>The charts of a report that is read from the instance.  Read at the same time as its rows</summary>
+    /// <param name="shown">For the same instance and dates, so what was read for its charts can be used again.  Null to read it all</param>
+    public virtual Task<List<ReportChart>> ReadChartsAsync(InstanceMessenger messenger, ReportRequest request, ReportScope scope, ReportRun? shown, CancellationToken token) => Task.FromResult(new List<ReportChart>());
+
     /// <summary>Loads what else there is to say about what is shown.  It is shown without waiting for it</summary>
     public virtual Task<ReportExtras> GetExtrasAsync(Repository repository, ReportRequest request, ReportScope scope, ILogger log, CancellationToken token) => Task.FromResult(ReportExtras.None);
 

@@ -4,6 +4,12 @@ export const close = menu => { menu.open = false; };
 
 export const show = id => document.getElementById(id)?.scrollIntoView({ block: 'nearest' });
 
+export function showDetail(element) {
+    // The list above it is shorter now, so the row could be out of view in it
+    element.parentElement?.querySelector(':scope > .grid > .table tr.current')?.scrollIntoView({ block: 'nearest' });
+    element.scrollIntoView({ block: 'nearest' });
+}
+
 export function start() {
     // A menu closes when something else is clicked, or with Escape
     const closeMenus = except => document.querySelectorAll('details.menu[open]').forEach(m => { if (!m.contains(except)) m.open = false; });
@@ -403,6 +409,11 @@ function startTooltips() {
             element(row, 'key').style.backgroundColor = points.colors[r.series];
             element(row, 'name', points.names[r.series]);
             element(row, 'value', r.value);
+        });
+        found.rows[found.on].details?.forEach((value, i) => {
+            const row = element(tip, 'tip-row detail');
+            element(row, 'name', points.detailNames[i]);
+            element(row, 'value', value);
         });
         if (found.rows.length > maxRows) element(tip, 'more', `${maxRows} of ${found.rows.length} shown`);
         if (id !== undefined) element(tip, 'more', tip.ariaLive === 'polite' ? 'Press Enter to open' : 'Click to open');

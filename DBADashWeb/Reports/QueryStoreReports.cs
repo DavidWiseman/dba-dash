@@ -2,6 +2,7 @@ using DBADash;
 using DBADash.Messaging;
 using DBADash.Reports;
 using DBADashGUI;
+using DBADashGUI.Charts;
 using DBADashGUI.CustomReports;
 using DBADashWeb.Data;
 using DBADashWeb.Tree;
@@ -20,9 +21,9 @@ public static class QueryStoreReports
     public const string TopQueriesTab = "Top Queries (Query Store)", ForcedPlansTab = "Forced Plans (Query Store)";
 
     internal const string Database = "@DatabaseName", GroupBy = "@GroupBy", SortBy = "@SortBy", Top = "@Top", QueryID = "@QueryID", PlanID = "@PlanID", QueryHash = "@QueryHash", PlanHash = "@QueryPlanHash",
-        ObjectName = "@ObjectName", ParallelOnly = "@ParallelPlansOnly", Waits = "@IncludeWaits", MinimumPlans = "@MinimumPlanCount";
+        ObjectName = "@ObjectName", ParallelOnly = "@ParallelPlansOnly", Waits = "@IncludeWaits", MinimumPlans = "@MinimumPlanCount", Measure = "@ChartMeasure";
 
-    private const int DefaultTop = 25, MaxTop = 1000, TimeoutSeconds = 120;
+    private const int DefaultTop = 25, MaxTop = 1000, MaxPoints = 1000, TimeoutSeconds = 120;
 
     /// <summary>All that the query on the instance can be asked for, except by time: that is for a chart in the Windows app</summary>
     private static readonly Dictionary<object, string> Groups = new()
@@ -47,16 +48,19 @@ public static class QueryStoreReports
     {
         ReportName = TopQueriesTab, ProcedureName = "Query Store Top Queries", QualifiedProcedureName = string.Empty, SchemaName = string.Empty,
         Description = "The queries that used the most in the dates chosen, read from Query Store on the instance",
-        Params = TabReports.Parameters($"{Database} NVARCHAR,{ObjectName} NVARCHAR,{QueryID} BIGINT,{PlanID} BIGINT,{QueryHash} BINARY,{PlanHash} BINARY,{ParallelOnly} BIT,{Waits} BIT,{MinimumPlans} INT,{GroupBy} VARCHAR,{SortBy} VARCHAR,{Top} INT"),
+        Params = TabReports.Parameters($"{Database} NVARCHAR,{ObjectName} NVARCHAR,{QueryID} BIGINT,{PlanID} BIGINT,{QueryHash} BINARY,{PlanHash} BINARY,{ParallelOnly} BIT,{Waits} BIT,{MinimumPlans} INT,{GroupBy} VARCHAR,{SortBy} VARCHAR,{Top} INT,{Measure} VARCHAR"),
         Pickers =
         [
             new Picker { ParameterName = GroupBy, Name = "Group by", MenuBar = true, DefaultValue = nameof(QueryStoreGroupByEnum.query_id), PickerItems = Groups },
             new Picker { ParameterName = SortBy, Name = "Sort by", MenuBar = true, DefaultValue = "total_cpu_time_ms", PickerItems = Sorts },
-            new Picker { ParameterName = Top, Name = "Top", MenuBar = true, DefaultValue = "25", PickerItems = new[] { "10", "25", "50", "100", "200", "500", "1000" }.ToDictionary(t => (object)t, t => t) }
+            new Picker { ParameterName = Top, Name = "Top", MenuBar = true, DefaultValue = "25", PickerItems = new[] { "10", "25", "50", "100", "200", "500", "1000" }.ToDictionary(t => (object)t, t => t) },
+            new Picker { ParameterName = Measure, Name = "Chart", Description = "What the chart of the query's plans over time shows", MenuBar = true, DefaultValue = QueryPlansChart.DefaultMeasure, PickerItems = QueryPlansChart.Measures.ToDictionary(m => (object)m.Column, m => m.Name) }
         ],
         RunsWhenAsked = true,
+        OpensUnder = true,
         Read = ReadTopQueriesAsync,
         Behaviour = new QueryStoreBehaviour(),
+        PointLinks = [new QueryStorePlanLink()],
         CustomReportResults = TabReports.Results("Top Queries",
             Column("DB"), Column("query_id", "Query ID", new QueryStoreLink { Parameter = QueryID }, "0"), Column("query_parameterization_type_desc", "Parameterization Type"), TabReports.Hidden("object_id"), Column("plan_id", "Plan ID", new QueryStorePlanLink(), "0"), ForceLink(),
             Column("query_hash", "Query Hash", new QueryStoreLink { Parameter = QueryHash }), Column("query_plan_hash", "Plan Hash", new QueryStoreLink { Parameter = PlanHash }), Column("object_name", "Object Name", new QueryStoreLink { Parameter = ObjectName }),
@@ -76,6 +80,7 @@ public static class QueryStoreReports
         ReportName = ForcedPlansTab, ProcedureName = "Query Store Forced Plans", QualifiedProcedureName = string.Empty, SchemaName = string.Empty,
         Description = "The plans that are forced, read from Query Store on the instance",
         Params = new Params { ParamList = [] },
+        OpensUnder = true,
         Read = (messenger, _, scope, token) => messenger.ReadTableAsync(scope.InstanceID!.Value, scope.InstanceDatabaseName, target => new QueryStoreForcedPlansMessage { ConnectionID = target.ConnectionID, DatabaseName = target.DatabaseName, Lifetime = TimeoutSeconds }, token),
         CustomReportResults = TabReports.Results("Forced Plans",
             Column("DB"), Column("query_id", "Query ID", new QueryStoreLink { Parameter = QueryID }, "0"), TabReports.Hidden("object_id"), Column("plan_id", "Plan ID", new QueryStorePlanLink(), "0"), ForceLink(),
@@ -100,23 +105,42 @@ public static class QueryStoreReports
     private static (string, ColumnMetadata) FailureCount() => Highlighted("force_failure_count", "Force Failure Count", OK, Otherwise);
     private static (string, ColumnMetadata) FailureReason() => Highlighted("last_force_failure_reason_desc", "Last Forced Failure", Rule(CellHighlightingRule.ConditionTypes.Equals, "NONE", DBADashStatus.DBADashStatusEnum.OK), Otherwise);
 
-    private static async Task<DataTable> ReadTopQueriesAsync(InstanceMessenger messenger, ReportRequest request, ReportScope scope, CancellationToken token)
+    private static object? Value(ReportRequest request, string name) => request.Values.GetValueOrDefault(name) is { } value and not DBNull ? value : null;
+
+    private static long? QueryOf(ReportRequest request) => Value(request, QueryID) is { } value ? Convert.ToInt64(value, CultureInfo.InvariantCulture) : null;
+
+    private static string? DatabaseOf(ReportRequest request, ReportScope scope) => scope.InstanceDatabaseName ?? Value(request, Database) as string;
+
+    /// <param name="change">Changes what is asked for</param>
+    private static Task<DataTable> AskAsync(InstanceMessenger messenger, ReportRequest request, ReportScope scope, Action<QueryStoreTopQueriesMessage>? change, CancellationToken token)
     {
-        object? Value(string name) => request.Values.GetValueOrDefault(name) is { } value and not DBNull ? value : null;
+        object? Value(string name) => QueryStoreReports.Value(request, name);
         T? Number<T>(string name) where T : struct => Value(name) is { } value ? (T)Convert.ChangeType(value, typeof(T), CultureInfo.InvariantCulture) : null;
         byte[]? Hash(string name) => Value(name) is not { } value ? null : ReportParameters.Bytes(value) is { Length: 8 } hash ? hash : throw new ReportException("A hash is 0x and 16 more characters.");
 
         var group = Value(GroupBy) as string is { } chosen && Groups.ContainsKey(chosen) ? Enum.Parse<QueryStoreGroupByEnum>(chosen) : QueryStoreGroupByEnum.query_id;
-        var sort = Value(SortBy) as string is { } column && Sorts.ContainsKey(column) ? column : "total_cpu_time_ms";
         var (queryHash, planHash) = (Hash(QueryHash), Hash(PlanHash));
-        var table = await messenger.ReadTableAsync(scope.InstanceID!.Value, scope.InstanceDatabaseName ?? Value(Database) as string, target => new QueryStoreTopQueriesMessage
+        return messenger.ReadTableAsync(scope.InstanceID!.Value, DatabaseOf(request, scope), target =>
         {
-            ConnectionID = target.ConnectionID, DatabaseName = target.DatabaseName, Lifetime = TimeoutSeconds,
-            From = new DateTimeOffset(DateTime.SpecifyKind(scope.FromUtc, DateTimeKind.Utc)), To = new DateTimeOffset(DateTime.SpecifyKind(scope.ToUtc, DateTimeKind.Utc)),
-            GroupBy = group, SortColumn = sort, Top = Math.Clamp(Number<int>(Top) ?? DefaultTop, 1, MaxTop),
-            ObjectName = Value(ObjectName) as string, QueryID = Number<long>(QueryID), PlanID = Number<long>(PlanID), QueryHash = queryHash, QueryPlanHash = planHash,
-            ParallelPlans = Value(ParallelOnly) is true, IncludeWaits = HasWaits(scope.Instances[0]) && Value(Waits) is not false, MinimumPlanCount = group == QueryStoreGroupByEnum.plan_id ? 1 : Math.Max(1, Number<int>(MinimumPlans) ?? 1)
+            var message = new QueryStoreTopQueriesMessage
+            {
+                ConnectionID = target.ConnectionID, DatabaseName = target.DatabaseName, Lifetime = TimeoutSeconds,
+                From = new DateTimeOffset(DateTime.SpecifyKind(scope.FromUtc, DateTimeKind.Utc)), To = new DateTimeOffset(DateTime.SpecifyKind(scope.ToUtc, DateTimeKind.Utc)),
+                GroupBy = group, SortColumn = SortOf(request), Top = Math.Clamp(Number<int>(Top) ?? DefaultTop, 1, MaxTop),
+                ObjectName = Value(ObjectName) as string, QueryID = Number<long>(QueryID), PlanID = Number<long>(PlanID), QueryHash = queryHash, QueryPlanHash = planHash,
+                ParallelPlans = Value(ParallelOnly) is true, IncludeWaits = HasWaits(scope.Instances[0]) && Value(Waits) is not false, MinimumPlanCount = group == QueryStoreGroupByEnum.plan_id ? 1 : Math.Max(1, Number<int>(MinimumPlans) ?? 1)
+            };
+            change?.Invoke(message);
+            return message;
         }, token);
+    }
+
+    private static string SortOf(ReportRequest request) => Value(request, SortBy) as string is { } column && Sorts.ContainsKey(column) ? column : "total_cpu_time_ms";
+
+    private static async Task<DataTable> ReadTopQueriesAsync(InstanceMessenger messenger, ReportRequest request, ReportScope scope, CancellationToken token)
+    {
+        var table = await AskAsync(messenger, request, scope, null, token);
+        var sort = SortOf(request);
         if (!table.Columns.Contains(sort)) return table;
         // Each database's are in order, but not all of them together
         table.DefaultView.Sort = sort + " DESC";
@@ -133,8 +157,53 @@ public static class QueryStoreReports
         return run.Request.Report != TopQueries ? request : new[] { SortBy, Waits, ParallelOnly }.Where(run.Request.Values.ContainsKey).Aggregate(request, (r, name) => r.With(name, run.Request.Values[name]));
     }
 
+    /// <summary>Is it a row that something opened with <see cref="Open"/> is for?</summary>
+    internal static bool IsFor(ReportRequest opened, DataRow row)
+    {
+        return Has(Database, "DB") && Narrowed.Any(n => opened.Values.ContainsKey(n.Parameter)) && Narrowed.All(n => !opened.Values.ContainsKey(n.Parameter) || Has(n.Parameter, n.Column));
+
+        bool Has(string parameter, string column) => row.Table.Columns.Contains(column) && ReportParameters.Text(row[column]) is { } value && string.Equals(value, ReportParameters.Text(opened.Values.GetValueOrDefault(parameter)), StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static readonly (string Parameter, string Column)[] Narrowed = [(QueryID, "query_id"), (QueryHash, "query_hash"), (PlanHash, "query_plan_hash"), (ObjectName, "object_name")];
+
     private sealed class QueryStoreBehaviour : ReportBehaviour
     {
+        public override IReadOnlySet<string> Options { get; } = new HashSet<string> { Measure };
+
+        public override IReadOnlySet<string> ChartOptions => Options;
+
+        /// <summary>What is only for the list, so the chart is the same whatever is chosen</summary>
+        private static readonly HashSet<string> OfList = new(StringComparer.OrdinalIgnoreCase) { GroupBy, QueryStoreReports.SortBy, Top, Waits, MinimumPlans, Measure };
+
+        /// <summary>The plans of one query over time, which is where a change of plan shows</summary>
+        public override async Task<List<ReportChart>> ReadChartsAsync(InstanceMessenger messenger, ReportRequest request, ReportScope scope, ReportRun? shown, CancellationToken token)
+        {
+            if (QueryOf(request) is not { } query || DatabaseOf(request, scope) == null) return [];
+            var (from, to) = (Local(scope.FromUtc), Local(scope.ToUtc));
+            var measure = Value(request, Measure) as string ?? QueryPlansChart.DefaultMeasure;
+            try
+            {
+                var table = shown is { Charts: [{ Error: null } chart] } && IsSameQuery(shown.Request, request) ? chart.Table : QueryPlansChart.Prepare(await AskAsync(messenger, request, scope, m =>
+                    (m.GroupBy, m.SortColumn, m.Top, m.IncludeWaits, m.MinimumPlanCount) = (QueryStoreGroupByEnum.date_bucket, "count_executions", MaxPoints, false, 1), token), Local);
+                return [QueryPlansChart.Create(table, query, measure, from, to)];
+            }
+            catch (Exception ex) when (ex is not (OperationCanceledException or SessionEndedException or Security.InstanceAccessException))
+            {
+                // The list can still be shown
+                return [new ReportChart($"Query {query}: plans over time", new DataTable(), new ChartConfiguration { XColumn = "x" }) { Error = ex }];
+            }
+
+            DateTime Local(DateTime utc) => TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), scope.Zone);
+        }
+
+        private static bool IsSameQuery(ReportRequest a, ReportRequest b)
+        {
+            return Of(a).SetEquals(Of(b));
+
+            static HashSet<(string, string?)> Of(ReportRequest request) => request.Values.Where(v => !OfList.Contains(v.Key)).Select(v => (v.Key.ToUpperInvariant(), ReportParameters.Text(v.Value))).ToHashSet();
+        }
+
         public override bool Offers(ReportRequest request, ReportScope scope, string parameter) => parameter switch
         {
             Database => scope.DatabaseID == null, // Any of the instance's

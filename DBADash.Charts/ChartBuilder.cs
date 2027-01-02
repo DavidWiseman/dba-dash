@@ -33,12 +33,29 @@ namespace DBADashGUI.Charts
     /// </summary>
     public static class ChartBuilder
     {
+        /// <summary>The smallest point, where they have sizes of their own</summary>
+        private const double MinSizedGeometry = 5;
+
+        /// <summary>A point with a size, relative to the others</summary>
+        private sealed class SizedDateTimePoint : DateTimePoint
+        {
+            public SizedDateTimePoint(DateTime date, double value, double size) : base(date, value) => Coordinate = new LiveChartsCore.Kernel.Coordinate(date.Ticks, value, size);
+        }
+
         /// <summary>The series and axes of a cartesian chart</summary>
         public static (List<ISeries> Series, Axis[] XAxes, Axis[] YAxes) BuildCartesian(DataTable dt, ChartConfiguration config, ChartTextStyle style, IReadOnlyList<ChartOverlayData> overlays = null)
         {
             ValidateConfiguration(dt, config);
 
             var series = CreateSeriesFromDataTable(dt, config, out var categories);
+            if (config.SizeColumn != null)
+            {
+                foreach (var scatter in series.OfType<IScatterSeries>())
+                {
+                    scatter.MinGeometrySize = Math.Min(MinSizedGeometry, config.GeometrySize);
+                    scatter.StackGroup = 1; // The sizes are of all the series together, so they can be compared
+                }
+            }
 
             // Determine X axis kind to create appropriate axes
             var xKind = DetectXAxisKind(dt, config.XColumn);
@@ -741,6 +758,9 @@ namespace DBADashGUI.Charts
             if (!string.IsNullOrWhiteSpace(config.SeriesColumn) && !dt.Columns.Contains(config.SeriesColumn))
                 throw new ArgumentException($"Column '{config.SeriesColumn}' not found in DataTable", nameof(config.SeriesColumn));
 
+            if (!string.IsNullOrWhiteSpace(config.SizeColumn) && !dt.Columns.Contains(config.SizeColumn))
+                throw new ArgumentException($"Column '{config.SizeColumn}' not found in DataTable", nameof(config.SizeColumn));
+
             // Validate y_min and y_max relationship
             if (config.YAxisMin.HasValue && config.YAxisMax.HasValue && config.YAxisMin.Value > config.YAxisMax.Value)
                 throw new ArgumentException("Y-axis minimum cannot be greater than maximum");
@@ -773,7 +793,7 @@ namespace DBADashGUI.Charts
                 {
                     if (xKind == XAxisKind.DateTime)
                     {
-                        var values = ExtractDateTimePoints(dt.AsEnumerable(), config.XColumn, metricColumn);
+                        var values = ExtractDateTimePoints(dt.AsEnumerable(), config.XColumn, metricColumn, config.SizeColumn);
                         if (values.Length > 0)
                         {
                             var seriesName = GetFriendlyColumnName(metricColumn, config);
@@ -806,7 +826,7 @@ namespace DBADashGUI.Charts
                 // Single series logic
                 if (xKind == XAxisKind.DateTime)
                 {
-                    var values = ExtractDateTimePoints(dt.AsEnumerable(), config.XColumn, config.MetricColumn);
+                    var values = ExtractDateTimePoints(dt.AsEnumerable(), config.XColumn, config.MetricColumn, config.SizeColumn);
                     if (values.Length > 0)
                     {
                         var seriesName = GetFriendlyColumnName(config.MetricColumn, config);
@@ -839,7 +859,7 @@ namespace DBADashGUI.Charts
                 {
                     if (xKind == XAxisKind.DateTime)
                     {
-                        var values = ExtractDateTimePoints(rows, config.XColumn, config.MetricColumn);
+                        var values = ExtractDateTimePoints(rows, config.XColumn, config.MetricColumn, config.SizeColumn);
                         if (isOther && config.ChartType != ChartTypes.Scatter)
                         {
                             values = values.GroupBy(p => p.DateTime).Select(g => new DateTimePoint(g.Key, g.Sum(p => p.Value))).ToArray();
@@ -937,12 +957,14 @@ namespace DBADashGUI.Charts
             return result.Trim();
         }
 
-        private static DateTimePoint[] ExtractDateTimePoints(IEnumerable<DataRow> rows, string xColumn, string metricColumn)
+        private static DateTimePoint[] ExtractDateTimePoints(IEnumerable<DataRow> rows, string xColumn, string metricColumn, string sizeColumn = null)
         {
             return rows
                 .Where(row => row[xColumn] != null && row[xColumn] != DBNull.Value &&
                               row[metricColumn] != null && row[metricColumn] != DBNull.Value)
-                .Select(row => TryCreateDateTimePoint(row, xColumn, metricColumn))
+                .Select(row => TryCreateDateTimePoint(row, xColumn, metricColumn) is { Value: { } value } point && sizeColumn != null
+                    ? new SizedDateTimePoint(point.DateTime, value, TryConvertToDouble(row[sizeColumn], out var size) ? size : 0)
+                    : TryCreateDateTimePoint(row, xColumn, metricColumn))
                 .Where(point => point != null)
                 .OrderBy(point => point.DateTime)
                 .ToArray();

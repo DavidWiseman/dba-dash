@@ -234,9 +234,31 @@ public partial class RepositorySqlTests
         StringAssert.Contains(await plan.Load(new PlanSource(page.Repository, Reader()), default), "ShowPlanXML");
         Assert.IsFalse(plans.Results[0].Links.ContainsKey("query_id"), "It would open what is shown");
 
+        // The plans over time are above them, and a point opens its plan
+        Assert.IsEmpty(run.Charts);
+        var overTime = plans.Charts.Single();
+        Assert.IsNull(overTime.Error, overTime.Error?.ToString());
+        Assert.IsTrue(overTime.HasData);
+        var point = overTime.Table.Rows[0];
+        Assert.AreEqual(plans.Results[0].Rows[0]["plan_id"], point["plan_id"]);
+        var (pointLink, isFor) = ReportLinks.ForPoints(overTime, plans, page.Catalogue)!.Value;
+        Assert.IsTrue(isFor(point));
+        Assert.IsInstanceOfType<LinkTarget.Plan>(ReportLinks.Open(pointLink, string.Empty, point, plans, page.Catalogue));
+
+        // Another measure is of what was read, and another order only reads the list
+        var measured = await page.Runner.RunAsync(plans.Request.With(QueryStoreReports.Measure, "count_executions"), plans.Scope, default, plans);
+        Assert.AreSame(plans.Results, measured.Results);
+        Assert.AreSame(overTime.Table, measured.Charts.Single().Table);
+        StringAssert.Contains(measured.Charts.Single().Title, "Execution Count");
+        var sorted = await page.Runner.RunAsync(plans.Request.With(QueryStoreReports.SortBy, "avg_duration_ms"), plans.Scope, default, plans);
+        Assert.AreNotSame(plans.Results, sorted.Results);
+        Assert.AreSame(overTime.Table, sorted.Charts.Single().Table);
+
         foreach (var column in new[] { "query_hash", "object_name" })
         {
-            Assert.AreEqual(1, (await page.RunAsync(((LinkTarget.Report)Follow(run, column, query)!).Request, node)).Results[0].Rows.Count, column);
+            var opened = ((LinkTarget.Report)Follow(run, column, query)!).Request;
+            Assert.IsTrue(QueryStoreReports.IsFor(opened, query), column);
+            Assert.AreEqual(1, (await page.RunAsync(opened, node)).Results[0].Rows.Count, column);
         }
         foreach (var group in new[] { "query_hash", "query_plan_hash", "object_id" })
         {

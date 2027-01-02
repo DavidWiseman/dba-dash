@@ -2,12 +2,20 @@ using Microsoft.AspNetCore.Components;
 
 namespace DBADashWeb.Reports;
 
+/// <summary>A report that is open under the one it was opened from, which stays as it is</summary>
+/// <param name="Name">What the history has it by.  Each has its own, so it doesn't start with what was chosen in the one before it</param>
+/// <param name="Request">What was opened, whatever has been chosen in it since</param>
+public sealed record ReportDetail(string Name, ReportRequest Request);
+
 /// <param name="Request">Null for a timeline with no execution open</param>
 /// <param name="Viewer">What is open over it: a text, plan or deadlock, or a job execution over a timeline</param>
 public sealed record ReportStep(ReportRequest? Request, object? Viewer = null)
 {
     /// <summary>The tab chosen, for something with tabs of its own</summary>
     public string? Tab { get; init; }
+
+    /// <summary>What is open under it</summary>
+    public ReportDetail? Detail { get; init; }
 
     /// <summary>The filters and columns that were chosen</summary>
     public ReportGrids Grids { get; init; } = ReportGrids.Default;

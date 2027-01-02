@@ -24,6 +24,9 @@ public sealed class PageScript(IJSRuntime js) : IAsyncDisposable
 
     public async Task ShowAsync(string elementId) => await (await Module).InvokeVoidAsync("show", elementId);
 
+    /// <summary>Scrolls to a report that was opened under another, and to the row it is for</summary>
+    public async Task ShowDetailAsync(ElementReference element) => await (await Module).InvokeVoidAsync("showDetail", element);
+
     /// <summary>What there is for the charts of a report now.  It is told when that changes, until it is taken off the page</summary>
     public async Task<ChartSpace> WatchSizeAsync(ElementReference element, DotNetObjectReference<ReportView> report) =>
         await (await Module).InvokeAsync<ChartSpace>("watchSize", element, report);

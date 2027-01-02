@@ -112,8 +112,14 @@ public sealed class ReportRunner(Repository repository, ReportCatalogue catalogu
         {
             if (request.IsWaiting) return new ReportRun(request, scope, layout, [], [], [], [], "This is read from the instance, which can take a while on a busy one.  Choose what you want to see, and then Run.");
             if (scope.InstanceID == null) throw new ReportException("This is for one instance.");
-            var table = await read(messenger, request, scope, token);
-            return new ReportRun(request, scope, layout, [await Task.Run(() => Prepare(request, scope, layout, table, 0, null), token)], [], [], [], null);
+            var chartOf = ((WebReport)report).Behaviour;
+            if (shown?.Scope != scope || shown.Results.Count == 0) shown = null;
+            var readCharts = chartOf?.ReadChartsAsync(messenger, request, scope, shown, token) ?? Task.FromResult(new List<ReportChart>());
+            if (shown != null && chartOf?.HasSameRows(request, shown.Request) == true) return shown with { Request = request, Charts = await readCharts };
+            var readRows = read(messenger, request, scope, token);
+            await Task.WhenAll(readRows, readCharts);
+            var table = await readRows;
+            return new ReportRun(request, scope, layout, [await Task.Run(() => Prepare(request, scope, layout, table, 0, null), token)], await readCharts, [], [], null);
         }
         var behaviour = (report as WebReport)?.Behaviour;
         if (behaviour != null && shown?.Scope == scope && behaviour.HasSameRows(request, shown.Request))

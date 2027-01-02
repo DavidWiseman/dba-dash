@@ -58,6 +58,10 @@ The other tabs are there when there is something for them:
 - **Blocked Sessions** and **Blocking Chain**, when it is blocking others or is blocked.
 - **Query Store**, when it is on for the database. It needs the access to [read from instances](#read-from-instances-and-collect-now).
 
+On Top Queries and Forced Plans, click a Query ID to open the query's plans under the list, or a hash or object to open the queries that have it. The list stays as it is, so the instance isn't asked for it again, and the row you clicked is marked. What you open can be grouped and sorted on its own, and things opened from it go under it in the same way.
+
+Above a query's plans is a chart of them over time, as in the Windows app. Each plan has its own colour, a larger point is for more executions, and a star is for a plan that is forced. **Chart** chooses what it shows, and clicking a point opens the plan.
+
 Click a point, bar or slice of a chart to open what is behind it, where the tooltip says that you can: the queries behind Query Stats, the deadlocks behind the deadlock charts, what was running at a time on Running Queries and on the Blocking chart of Performance, and the object on its Object Execution chart. The charts of custom reports with a drill-down work the same way. From the keyboard, tab to the chart, choose a point with the arrow keys, and press Enter.
 
 The browser's back button, or the one on the mouse, goes back over what you opened: it closes a query plan, returns from a drill-down, then goes to the tab before. After the page is reloaded, a tab starts from its first report again.

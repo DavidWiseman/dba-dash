@@ -100,6 +100,12 @@ namespace DBADashGUI.Charts
         public double GeometrySize { get; init; } = DefaultGeometrySize;
 
         /// <summary>
+        /// Column that decides how large each point of a scatter chart over time is, up to <see cref="GeometrySize"/>.  Null for all of them the same size.
+        /// </summary>
+        [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+        public string SizeColumn { get; init; }
+
+        /// <summary>
         /// Whether line charts should have fill under the line. Default is false (no fill).
         /// Only applies to ChartTypes.Line.
         /// </summary>

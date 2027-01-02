@@ -34,6 +34,9 @@ namespace DBADash.Reports
         /// <summary>Why it couldn't be loaded, for the front end to log and describe as its <see cref="Message"/></summary>
         public Exception Error { get; init; }
 
+        /// <summary>What tooltips say about the point that is pointed at, besides its value.  Null for only that</summary>
+        public IReadOnlyList<ChartPointDetail> Details { get; init; }
+
         /// <summary>What a baseline can be drawn of on it, or null.  See <see cref="PerformanceBaseline"/></summary>
         public BaselineMeasure Baseline { get; init; }
 
@@ -161,13 +164,16 @@ namespace DBADash.Reports
         /// <param name="rows">Has what each point that can be opened is of added to it</param>
         private ReportChartPoints GetPoints(List<ISeries> series, InMemorySkiaSharpChart chart, int width, int height, Func<DataRow, bool> canOpen, List<DataRow> rows)
         {
-            var sources = canOpen == null ? null : new ChartSourceRows(Table, Config, Overlays);
+            var sources = canOpen == null && Details == null ? null : new ChartSourceRows(Table, Config, Overlays);
             int? Id(ISeries of, double x, double y)
             {
-                if (sources?.Find(of, x, y) is not { } row || !canOpen(row)) return null;
+                if (canOpen == null || sources.Find(of, x, y) is not { } row || !canOpen(row)) return null;
                 rows.Add(row);
                 return rows.Count - 1;
             }
+            List<string> DetailsOf(ISeries of, double x, double y) => Details != null && sources.Find(of, x, y) is { } row && row.Table == Table
+                ? Details.Select(d => row[d.Column] is IFormattable value ? value.ToString(d.Format, CultureInfo.CurrentCulture) : row[d.Column].ToString()).ToList()
+                : null;
             var core = ((IChartView)chart).CoreChart;
             var points = series.Select((s, i) => (Series: s, Index: i, Points: s.Fetch(core).Where(p => !p.IsEmpty).ToList())).ToList();
             var groups = new List<ReportChartPointGroup>();
@@ -185,7 +191,7 @@ namespace DBADash.Reports
                         var axis = (s as ICartesianSeries)?.ScalesYAt ?? 0;
                         double Pixel(double y) => Math.Round(cartesian.ScaleDataToPixels(new LiveChartsCore.Drawing.LvcPointD(group.Key, y), 0, axis).Y, 1);
                         var (y1, y2) = (Pixel(from), Pixel(to));
-                        return new ReportChartPoint(index, axis < yAxes.Count && yAxes[axis].Labeler is { } labeler ? labeler(value) : value.ToString("N2"), Math.Min(y1, y2), Math.Max(y1, y2), Id(s, group.Key, value));
+                        return new ReportChartPoint(index, axis < yAxes.Count && yAxes[axis].Labeler is { } labeler ? labeler(value) : value.ToString("N2"), Math.Min(y1, y2), Math.Max(y1, y2), Id(s, group.Key, value), DetailsOf(s, group.Key, value));
                     }
                     // The chart's own series first, as in the app
                     foreach (var (s, index, point) in group.OrderBy(p => ChartBuilder.IsOverlaySeries(p.Series)))
@@ -217,7 +223,7 @@ namespace DBADash.Reports
                     }
                 }
             }
-            return new ReportChartPoints(width, height, series.Select(s => s.Name ?? "Value").ToList(), series.Select(GetHtmlColor).ToList(), groups, pie);
+            return new ReportChartPoints(width, height, series.Select(s => s.Name ?? "Value").ToList(), series.Select(GetHtmlColor).ToList(), groups, pie, Details?.Select(d => d.Name).ToList());
         }
 
         /// <summary>The value of the flat line that is over a place on the X axis.  Where one ends and the next starts, it's the next</summary>
