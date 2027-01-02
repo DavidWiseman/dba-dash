@@ -25,6 +25,15 @@ namespace DBADash.Reports
         /// <summary>Which of the layout's charts it is, or null if it isn't from a layout</summary>
         public int? LayoutIndex { get; init; }
 
+        /// <summary>Which of the things that were chosen it is of, for a report that people add charts to.  One can have more than one chart</summary>
+        public int? Owner { get; init; }
+
+        /// <summary>Why it has no data, to say in its place.  Null if there is only none for the period</summary>
+        public string Message { get; init; }
+
+        /// <summary>Why it couldn't be loaded, for the front end to log and describe as its <see cref="Message"/></summary>
+        public Exception Error { get; init; }
+
         /// <summary>What a baseline can be drawn of on it, or null.  See <see cref="PerformanceBaseline"/></summary>
         public BaselineMeasure Baseline { get; init; }
 

@@ -6,8 +6,7 @@ using System.Text.Json;
 namespace DBADashWeb.Data;
 
 /// <summary>
-/// The access profiles in the repository.  The only thing that uses the repository as the app's own login, which can run the procedures in the
-/// Web schema and nothing else.
+/// The access profiles in the repository.  Read and saved as the app's own login, which can run the procedures in the Web schema and nothing else.
 /// </summary>
 public sealed class AccessStore(RepositoryConnections connections) : IAccessStore
 {

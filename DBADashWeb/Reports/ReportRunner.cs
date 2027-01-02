@@ -110,7 +110,7 @@ public sealed class ReportRunner(Repository repository, ReportCatalogue catalogu
         var behaviour = (report as WebReport)?.Behaviour;
         if (behaviour != null && shown?.Scope == scope && behaviour.HasSameRows(request, shown.Request))
         {
-            return shown with { Request = request, Charts = await behaviour.LoadChartsAsync(Run, request, scope, shown.Results[0].Rows), Note = behaviour.Note(request, scope, shown.Results[0].Rows.Count) };
+            return shown with { Request = request, Charts = await behaviour.LoadChartsAsync(Run, request, scope, shown.Results[0].Rows, shown), Note = behaviour.Note(request, scope, shown.Results[0].Rows.Count) };
         }
         if (report is WebReport { LoadCharts: { } load })
         {
@@ -151,15 +151,15 @@ public sealed class ReportRunner(Repository repository, ReportCatalogue catalogu
             return new ReportRun(request, scope, layout, results, charts, report.ShowInfoMessages ? data.Messages : [], insights,
                 report.Charts?.Any(c => c.Metric != null) == true ? "This report also has charts of performance metrics, which the web app doesn't have yet." : null);
         }, token);
-        return behaviour == null ? run : run with { Charts = await behaviour.LoadChartsAsync(Run, request, scope, run.Results[0].Rows), Note = behaviour.Note(request, scope, run.Results[0].Rows.Count) };
+        return behaviour == null ? run : run with { Charts = await behaviour.LoadChartsAsync(Run, request, scope, run.Results[0].Rows, shown?.Scope == scope ? shown : null), Note = behaviour.Note(request, scope, run.Results[0].Rows.Count) };
     }
 
     /// <summary>Loads the cards and baselines of a report that has ones to load apart from it</summary>
     public async Task<ReportExtras> GetExtrasAsync(ReportRequest request, ReportScope scope, CancellationToken token)
     {
-        if (request.Report is not WebReport { LoadExtras: { } load } || !catalogue.CanSee(request.Report)) return ReportExtras.None;
+        if (request.Report is not WebReport report || !catalogue.CanSee(report)) return ReportExtras.None;
         var loaded = ReportExtras.None;
-        var insights = await TryAsync(async () => (loaded = await load(repository, scope, logger, token)).Insights, token);
+        var insights = await TryAsync(async () => (loaded = await (report.LoadExtras?.Invoke(repository, scope, logger, token) ?? report.Behaviour?.GetExtrasAsync(repository, request, scope, logger, token) ?? Task.FromResult(ReportExtras.None))).Insights, token);
         return loaded with { Insights = insights };
     }
 

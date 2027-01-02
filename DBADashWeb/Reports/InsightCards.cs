@@ -55,8 +55,7 @@ public static partial class InsightCards
         if (scope.InstanceID is not { } instanceID) return ReportExtras.None;
         var window = InsightWindow.For(scope.FromUtc, scope.ToUtc);
         var errors = new List<string>();
-        var figures = window.IsTooLong ? Task.FromResult<PerformanceData?>(null) : repository.ReadInstanceAsync<PerformanceData?>(instanceID, (connection, stop) => PerformanceDataRepository.Get(connection, $"{instanceID}", window.EndUtc, window.Hours, window.BaselineWeeks, null,
-            Repository.ReportTimeoutSeconds, PerformanceData.PeriodShifts(window.EndUtc, window.Hours, window.BaselineWeeks, scope.Zone), token: stop), token);
+        var figures = ReadFiguresAsync(repository, scope, instanceID, window, token);
         var context = repository.ReadInstanceAsync(instanceID, (connection, stop) => PerformanceInsightsRepository.GetContext(connection, instanceID, window.FromUtc, window.ToUtc, Repository.ReportTimeoutSeconds, stop), token);
         var counters = repository.ReadInstanceAsync(instanceID, (connection, stop) => PerformanceInsightsRepository.GetCounters(connection, instanceID, window.FromUtc, window.ToUtc, Repository.ReportTimeoutSeconds, token: stop), token);
         await Task.WhenAll(figures, context, counters).ContinueWith(_ => { }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default); // Each is looked at below
@@ -73,7 +72,7 @@ public static partial class InsightCards
             TimeZone = scope.Zone,
             Errors = errors
         });
-        return new ReportExtras(insights, performance == null || !window.IsCompared ? null : charts => PerformanceBaseline.AddTo(charts, performance, instanceID, window, BaselineSource.Default, scope.Zone));
+        return new ReportExtras(insights, performance == null || !window.IsCompared ? null : Baselines(performance, instanceID, window, scope));
 
         async Task<T?> ReadAsync<T>(Task<T> task, string what) where T : class?
         {
@@ -87,6 +86,29 @@ public static partial class InsightCards
                 errors.Add($"Couldn't read {what} for the insights.  The details are in the web app's log.");
                 return null;
             }
+        }
+    }
+
+    private static Task<PerformanceData?> ReadFiguresAsync(Repository repository, ReportScope scope, int instanceID, InsightWindow window, CancellationToken token) => window.IsTooLong
+        ? Task.FromResult<PerformanceData?>(null)
+        : repository.ReadInstanceAsync<PerformanceData?>(instanceID, (connection, stop) => PerformanceDataRepository.Get(connection, $"{instanceID}", window.EndUtc, window.Hours, window.BaselineWeeks, null,
+            Repository.ReportTimeoutSeconds, PerformanceData.PeriodShifts(window.EndUtc, window.Hours, window.BaselineWeeks, scope.Zone), token: stop), token);
+
+    private static Func<IReadOnlyList<ReportChart>, IReadOnlyList<ReportChart>> Baselines(PerformanceData figures, int instanceID, InsightWindow window, ReportScope scope) =>
+        charts => PerformanceBaseline.AddTo(charts, figures, instanceID, window, BaselineSource.Default, scope.Zone);
+
+    /// <summary>Only the baseline lines, for charts like those of Performance on another tab.  The charts are worth having without them</summary>
+    public static async Task<ReportExtras> BaselinesAsync(Repository repository, ReportScope scope, ILogger log, CancellationToken token)
+    {
+        if (scope.InstanceID is not { } instanceID || InsightWindow.For(scope.FromUtc, scope.ToUtc) is not { IsCompared: true } window) return ReportExtras.None;
+        try
+        {
+            return await ReadFiguresAsync(repository, scope, instanceID, window, token) is { } figures ? new ReportExtras([], Baselines(figures, instanceID, window, scope)) : ReportExtras.None;
+        }
+        catch (Exception ex) when (!token.IsCancellationRequested && ex is not (SessionEndedException or Security.InstanceAccessException))
+        {
+            log.LogError(ex, "Couldn't read the baselines");
+            return ReportExtras.None;
         }
     }
 

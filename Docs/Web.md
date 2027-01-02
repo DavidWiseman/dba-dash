@@ -34,7 +34,11 @@ Memory works like Waits, with a row for each memory clerk. Click a clerk, in the
 
 Under the clerks are the performance counters to do with memory, such as page life expectancy. Click a counter for a chart of it, which can have the average, the most and the least, and a baseline.
 
-The baseline, the measures and the wait, memory clerk, counter or object that you choose on Waits, Memory and Object Execution are still chosen when you go to another tab and come back, and for other instances, until you close or reload the page. An object is only still chosen where you chose it, as other instances don't have the same ones.
+On Metrics, click a counter in the list for a chart of it, above the list. **Add to chart** adds it to the last of the counter charts instead. Click either again to take it away. **Add chart** has the other charts: CPU, IO, waits, blocking, object execution and resource governor. There can be up to 10 charts. ⚙ above a chart has its settings, such as the average, the most or the least of each counter, the type of chart and a baseline. **Hide list** leaves only the charts. Collection metrics, which are about DBA Dash's own collections, are in the list if you show them.
+
+**Save view** keeps the charts to open again, and **View** opens them. They are the same views as in the Windows app, so each app opens what the other has saved. A view named Default is opened when the tab is. Views are your own unless they are saved for everyone, which the web app's administrators can do. So can a permission level that has the *ManageGlobalViews* role in the repository. A view from the Windows app that shows the resource governor table only has its charts here.
+
+The baseline, the measures and the wait, memory clerk, counter or object that you choose on Waits, Memory and Object Execution, and the charts on Metrics, are still chosen when you go to another tab and come back, and for other instances, until you close or reload the page. An object is only still chosen where you chose it, as other instances don't have the same ones.
 
 On Slow Queries, click a group to split it by the next thing (instance, database, app, client, object and so on), and a count to list the queries it counted. In that list, the object opens Object Execution. **While Running** (or the session ID) opens each running queries snapshot taken while the query ran, with its waits and plan at the time.
 

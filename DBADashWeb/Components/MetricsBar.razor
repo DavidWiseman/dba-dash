@@ -1,0 +1,137 @@
+@using DBADashWeb.Reports
+@inject Repository Repository
+@inject PageErrors Errors
+@* What the Metrics tab has besides its list: charts to add, and the views that are saved of them.  The views are the Windows app's. *@
+
+<button type="button" id="@addID" aria-haspopup="dialog" disabled="@Disabled" @onclick="() => adding = true">Add chart</button>
+@if (adding)
+{
+    <Popup @ref="popup" Label="Add chart" Under="@addID" OnClose="() => adding = false">
+        @foreach (var (name, create) in MetricsReport.Others)
+        {
+            <button type="button" @onclick="() => AddAsync(create())">@name</button>
+        }
+        <p class="faint">For a counter, click it in the list.</p>
+    </Popup>
+}
+@if (MetricsReport.Charts(Request).Count > 0)
+{
+    var shown = MetricsReport.ShowsList(Request);
+    <button type="button" title="@(shown ? "Only show the charts" : "Show the counters under the charts")" @onclick="() => OnShow.InvokeAsync((MetricsReport.WithList(Request, !shown), false))">@(shown ? "Hide list" : "Show list")</button>
+}
+<label title="Views are shared with the Windows app">View
+    <select value="@Selected" disabled="@Disabled" @onchange="OpenAsync">
+        <option value="@None">@(View == null && MetricsReport.Charts(Request).Count > 0 ? "(Not saved)" : "(None)")</option>
+        @if (View != null && Selected == None)
+        {
+            <option value="@Missing" disabled>@View.Name</option>
+        }
+        @foreach (var group in views.Select((view, index) => (view, index)).GroupBy(v => v.view.IsGlobal))
+        {
+            <optgroup label="@(group.Key ? "For everyone" : "My views")">
+                @foreach (var (view, index) in group)
+                {
+                    <option value="@index">@view.Name</option>
+                }
+            </optgroup>
+        }
+    </select>
+</label>
+@if (MetricsReport.Charts(Request).Count > 0)
+{
+    <button type="button" disabled="@Disabled" @onclick="() => asking = Ask.Save">Save view</button>
+}
+@if (View is { } open && (!open.IsGlobal || canManageGlobal))
+{
+    <button type="button" disabled="@Disabled" @onclick="() => asking = Ask.Delete">Delete view</button>
+}
+@if (asking == Ask.Save)
+{
+    <ViewDialog Views="views" Last="last" CanManageGlobal="canManageGlobal" OnClose="() => asking = Ask.Nothing" OnConfirm="SaveAsync" />
+}
+else if (asking == Ask.Delete && View is { } delete)
+{
+    <ViewDialog Delete="delete" Views="views" OnClose="() => asking = Ask.Nothing" OnConfirm="DeleteAsync" />
+}
+
+@code {
+    private enum Ask { Nothing, Save, Delete }
+
+    private const int None = -1;
+    private const int Missing = -2;
+
+    [Parameter, EditorRequired] public ReportRequest Request { get; set; } = null!;
+    [Parameter] public bool Disabled { get; set; }
+
+    /// <summary>What to show instead, and whether it is something to go back from</summary>
+    [Parameter] public EventCallback<(ReportRequest Request, bool IsNew)> OnShow { get; set; }
+
+    /// <summary>Something to say about it, or null to take away what was said</summary>
+    [Parameter] public EventCallback<string?> OnNote { get; set; }
+
+    private readonly string addID = "add-" + Guid.NewGuid().ToString("N");
+    private IReadOnlyList<SavedView> views = [];
+    private bool canManageGlobal;
+    private bool adding;
+    private Popup? popup;
+    private Ask asking;
+
+    /// <summary>The last that was open, as it is likely to be what changes to it are saved as</summary>
+    private ViewName? last;
+
+    private ViewName? View => MetricsReport.View(Request);
+    private int Selected => View is { } view ? views.ToList().FindIndex(v => v.IsGlobal == view.IsGlobal && v.Name.Equals(view.Name, StringComparison.OrdinalIgnoreCase)) : None;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    protected override void OnParametersSet() => last = View ?? last;
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            (views, canManageGlobal) = await Repository.GetSavedViewsAsync(ViewTypes.Metric);
+        }
+        catch (Exception ex)
+        {
+            await OnNote.InvokeAsync(Errors.Describe(ex));
+        }
+    }
+
+    private async Task AddAsync(DBADashGUI.Performance.IMetric chart)
+    {
+        if (popup != null) await popup.CloseAsync();
+        adding = false;
+        if (MetricsReport.Add(Request, chart) is { } added) await OnShow.InvokeAsync((added, true));
+        else await OnNote.InvokeAsync(MetricsReport.TooMany);
+    }
+
+    private async Task OpenAsync(ChangeEventArgs e)
+    {
+        var index = int.Parse((string)e.Value!, System.Globalization.CultureInfo.InvariantCulture);
+        var (request, note) = index >= 0 && index < views.Count ? MetricsReport.Open(Request, views[index]) : (MetricsReport.Open(Request, null, null), null);
+        if (index < 0) last = null;
+        await OnShow.InvokeAsync((request, note == null)); // Going to a new step takes the note away
+        await OnNote.InvokeAsync(note);
+    }
+
+    /// <summary>The dialog says what went wrong, if it does</summary>
+    private async Task SaveAsync(ViewName name)
+    {
+        var view = MetricsReport.ToView(Request);
+        await Repository.SaveViewAsync(ViewTypes.Metric, new SavedView(name.Name, name.IsGlobal, view.Serialize()));
+        asking = Ask.Nothing;
+        await LoadAsync();
+        await OnShow.InvokeAsync((MetricsReport.Saved(Request, name), false));
+    }
+
+    private async Task DeleteAsync(ViewName name)
+    {
+        await Repository.DeleteViewAsync(ViewTypes.Metric, name.Name, name.IsGlobal);
+        asking = Ask.Nothing;
+        last = null;
+        await LoadAsync();
+        // Its charts stay, so that they can be saved as something else
+        await OnShow.InvokeAsync((MetricsReport.Saved(Request, null), false));
+    }
+}

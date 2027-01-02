@@ -142,6 +142,64 @@ namespace DBADash.Test
             CollectionAssert.AreEquivalent(new[] { "DBADashGUI.PerformanceCounterMetric, DBADash", "DBADashGUI.Performance.Counter, DBADash", "DBADashGUI.IOMetric, DBADash" }, types);
         }
 
+        /// <summary>As the Windows app saved it before the web app had views</summary>
+        private const string SavedView = """
+            {
+              "$type": "DBADashGUI.MetricsSavedView, DBADash",
+              "Metrics": [
+                {
+                  "$type": "DBADashGUI.PerformanceCounterMetric, DBADash", "CounterName": "Batch Requests/sec", "Title": "Mine",
+                  "Counters": [
+                    { "$type": "DBADashGUI.Performance.Counter, DBADash", "Avg": true, "Max": true, "Min": false, "Total": false, "SampleCount": false, "Current": false, "ObjectName": "SQL Statistics", "CounterName": "Batch Requests/sec", "InstanceName": "" },
+                    { "$type": "DBADashGUI.Performance.Counter, DBADash", "Min": true, "ObjectName": "Memory Manager", "CounterName": "Total Server Memory (KB)", "InstanceName": "" }
+                  ],
+                  "LegendPosition": 2, "ChartType": 1, "AggregateType": 1, "MetricType": 0
+                },
+                { "$type": "DBADashGUI.ResourceGovernorResourcePoolMetric, DBADash", "MetricsToDisplay": [ "cpu_percent" ], "ShowTable": true }
+              ],
+              "ShowGrid": false,
+              "Type": "Metric"
+            }
+            """;
+
+        [TestMethod]
+        public void SavedView_OpensAndSavesAsItWas()
+        {
+            var view = MetricsView.Deserialize(MetricsView.Deserialize(SavedView).Serialize());
+            Assert.IsFalse(view.ShowGrid);
+            var counters = (PerformanceCounterMetric)view.Metrics[0];
+            Assert.AreEqual("Mine", counters.Title);
+            CollectionAssert.AreEqual(new[] { "Avg", "Max" }, counters.GetAggregates(counters.Counters[0]).ToArray(), "All that were chosen of the first");
+            CollectionAssert.AreEqual(new[] { "Min" }, counters.GetAggregates(counters.Counters[1]).ToArray());
+            CollectionAssert.AreEqual(new[] { "cpu_percent" }, ((ResourceGovernorResourcePoolMetric)view.Metrics[1]).MetricsToDisplay);
+            StringAssert.Contains(view.Serialize(), "\"$type\": \"DBADashGUI.MetricsSavedView, DBADash\"");
+        }
+
+        [TestMethod]
+        public void SavedView_OfOneCounterStillOpens()
+        {
+            var view = MetricsView.Deserialize("""{"$type":"DBADashGUI.MetricsSavedView, DBADash","Metrics":[{"$type":"DBADashGUI.PerformanceCounterMetric, DBADash","CounterName":"SQL Statistics\\Batch Requests/sec","AggregateType":"Max"}]}""");
+            var counters = (PerformanceCounterMetric)view.Metrics.Single();
+            Assert.AreEqual(@"SQL Statistics\Batch Requests/sec", counters.Counters.Single().FullName);
+            CollectionAssert.AreEqual(new[] { "Max" }, counters.GetAggregates(counters.Counters[0]).ToArray());
+        }
+
+        [TestMethod]
+        public void SavedView_OnlyHasWhatViewsAreMadeOf()
+        {
+            foreach (var type in new[] { "System.IO.FileInfo, System.IO.FileSystem", "DBADashGUI.CustomReports.CustomReport, DBADash", "System.Collections.Generic.Dictionary`2[[System.String, mscorlib],[System.Object, mscorlib]], mscorlib" })
+            {
+                Assert.ThrowsExactly<JsonSerializationException>(() => MetricsView.Deserialize($$"""{"$type":"DBADashGUI.MetricsSavedView, DBADash","Metrics":[{"$type":"{{type}}"}]}"""), type);
+            }
+        }
+
+        [TestMethod]
+        public void ResourceGovernorRowHeights_AreKept()
+        {
+            var heights = new Dictionary<string, float> { ["cpu_percent"] = 40 };
+            CollectionAssert.AreEqual(heights, MetricsView.Copy(new ResourceGovernorResourcePoolMetric { RowPercentages = heights }).RowPercentages);
+        }
+
         /// <summary>The definitions are for any front end, including ones that run where there is no desktop</summary>
         [TestMethod]
         public void Model_HasNoUserInterfaceReferences()

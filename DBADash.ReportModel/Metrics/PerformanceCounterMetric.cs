@@ -4,6 +4,7 @@ using LiveChartsCore.Measure;
 using Newtonsoft.Json;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.Serialization;
 using static DBADashGUI.Performance.IMetric;
 
 namespace DBADashGUI
@@ -43,10 +44,30 @@ namespace DBADashGUI
 
         public string GetTitle() => string.IsNullOrEmpty(Title) && (Counters != null) ? string.Join(", ", Counters.Select(c => c.FullName).Distinct().Order()) : Title;
 
+        /// <summary>What is shown of one of the counters.  One with nothing chosen has the chart's own, which is how older views have them</summary>
+        public IReadOnlyList<string> GetAggregates(Counter counter)
+        {
+            if (counter.GetAggColumns(includeCurrent: false) is { Count: > 0 } chosen) return chosen;
+            return AggregateType switch
+            {
+                AggregateTypes.None => [],
+                AggregateTypes.Sum => ["Total"],
+                _ => [AggregateType.ToString()]
+            };
+        }
+
         // New multi-counter support using the existing Counter class for richer metadata
         public List<Counter> Counters { get; set; } = new List<Counter>();
 
         private AggregateTypes _aggregateType = AggregateTypes.Avg;
+
+        private bool isLoading;
+
+        [OnDeserializing]
+        private void StartLoading(StreamingContext context) => isLoading = true;
+
+        [OnDeserialized]
+        private void EndLoading(StreamingContext context) => isLoading = false;
 
         public LegendPosition LegendPosition { get; set; } = LegendPosition.Hidden;
 
@@ -108,6 +129,8 @@ namespace DBADashGUI
             set
             {
                 _aggregateType = value;
+                // It is after the counters in a saved view, and would leave the first of them with only this
+                if (isLoading && Counters is { Count: > 0 } && Counters[0].GetAggColumns(includeCurrent: false).Count > 0) return;
                 // Propagate to first counter for backward compatibility
                 if (Counters == null) Counters = new List<Counter>();
                 if (Counters.Count == 0)

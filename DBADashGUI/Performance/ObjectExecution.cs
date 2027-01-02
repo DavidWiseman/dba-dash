@@ -1,4 +1,5 @@
-﻿using DBADashGUI.Charts;
+﻿using DBADash.Reports;
+using DBADashGUI.Charts;
 using DBADashGUI.Theme;
 using LiveChartsCore;
 using LiveChartsCore.Measure;
@@ -264,7 +265,7 @@ namespace DBADashGUI.Performance
                     LegendPosition = legendPosition,
                     XAxisMin = DateRange.FromUTC.ToAppTimeZone(),
                     XAxisMax = DateRange.ToUTC.ToAppTimeZone(),
-                    YAxisLabel = measures[Metric.Measure].DisplayName,
+                    YAxisLabel = ExecutionStatsMeasures.FindObject(Metric.Measure).Name,
                     YAxisFormat = "0.0",
                     YAxisMin = 0,
                     DateUnit = TimeSpan.FromMinutes(dateGrouping)
@@ -298,7 +299,7 @@ namespace DBADashGUI.Performance
         /// </summary>
         private async System.Threading.Tasks.Task RefreshQueryStatsAsync(CancellationTokenSource cts)
         {
-            var measure = queryMeasures.TryGetValue(Metric.QueryMeasure, out var m) ? m : queryMeasures["CPU_PerSecond"];
+            var measure = ExecutionStatsMeasures.FindQuery(Metric.QueryMeasure);
             loading.Show();
             var (dt, message) = await QueryStatsChartDataAsync(measure, cts.Token);
             if (cts.IsCancellationRequested || IsDisposed) return;
@@ -351,7 +352,7 @@ namespace DBADashGUI.Performance
                 LegendPosition = legendPosition,
                 XAxisMin = DateRange.FromUTC.ToAppTimeZone(),
                 XAxisMax = DateRange.ToUTC.ToAppTimeZone(),
-                YAxisLabel = measure.DisplayName,
+                YAxisLabel = measure.Name,
                 YAxisFormat = "0.0",
                 YAxisMin = 0,
                 DateUnit = TimeSpan.FromMinutes(Math.Max(1, queryDateGrouping))
@@ -363,7 +364,7 @@ namespace DBADashGUI.Performance
         /// <summary>The bucket size the last query stats load used.  The proc rounds anything under a minute up to one.</summary>
         private int queryDateGrouping;
 
-        private async System.Threading.Tasks.Task<(DataTable dt, string message)> QueryStatsChartDataAsync(QueryMeasure measure, CancellationToken token)
+        private async System.Threading.Tasks.Task<(DataTable dt, string message)> QueryStatsChartDataAsync(ExecutionStatsMeasures.QueryMeasure measure, CancellationToken token)
         {
             queryDateGrouping = Math.Max(1, dateGrouping);
             await using var cn = new Microsoft.Data.SqlClient.SqlConnection(Common.ConnectionString);
@@ -391,34 +392,6 @@ namespace DBADashGUI.Performance
             return (dt, null);
         }
 
-        private sealed class QueryMeasure
-        {
-            public string DisplayName { get; init; }
-
-            /// <summary>@Measure for dbo.QueryStatsCharts_Get</summary>
-            public string Measure { get; init; }
-
-            /// <summary>@Units for dbo.QueryStatsCharts_Get</summary>
-            public string Units { get; init; }
-
-            /// <summary>The proc returns CPU and duration in ms - totals are divided down to seconds to match the object stats measures</summary>
-            public double Divisor { get; init; } = 1;
-        }
-
-        private readonly Dictionary<string, QueryMeasure> queryMeasures = new()
-        {
-            { "CPU_PerSecond", new QueryMeasure { DisplayName = "CPU (ms/sec)", Measure = "CPU", Units = "PerSecond" } },
-            { "Duration_PerSecond", new QueryMeasure { DisplayName = "Duration (ms/sec)", Measure = "Duration", Units = "PerSecond" } },
-            { "Executions_PerSecond", new QueryMeasure { DisplayName = "Executions/sec", Measure = "Executions", Units = "PerSecond" } },
-            { "Reads_PerSecond", new QueryMeasure { DisplayName = "Logical Reads/sec", Measure = "Reads", Units = "PerSecond" } },
-            { "Writes_PerSecond", new QueryMeasure { DisplayName = "Logical Writes/sec", Measure = "Writes", Units = "PerSecond" } },
-            { "CPU_Total", new QueryMeasure { DisplayName = "Total CPU", Measure = "CPU", Units = "Total", Divisor = 1000 } },
-            { "Duration_Total", new QueryMeasure { DisplayName = "Total Duration", Measure = "Duration", Units = "Total", Divisor = 1000 } },
-            { "Executions_Total", new QueryMeasure { DisplayName = "Execution Count", Measure = "Executions", Units = "Total" } },
-            { "Reads_Total", new QueryMeasure { DisplayName = "Total Logical Reads", Measure = "Reads", Units = "Total" } },
-            { "Writes_Total", new QueryMeasure { DisplayName = "Total Logical Writes", Measure = "Writes", Units = "Total" } }
-        };
-
         /// <summary>Which measure list the Measures menu holds, so a refresh only rebuilds it when that changes</summary>
         private bool measuresForQueries;
 
@@ -431,8 +404,8 @@ namespace DBADashGUI.Performance
             var forQueries = ShowQueryStats;
             measuresForQueries = forQueries;
             var items = forQueries
-                ? queryMeasures.Select(m => (Key: m.Key, m.Value.DisplayName))
-                : measures.Select(m => (Key: m.Key, m.Value.DisplayName));
+                ? ExecutionStatsMeasures.Queries.Select(m => (m.Key, DisplayName: m.Name))
+                : ExecutionStatsMeasures.Objects.Select(m => (m.Key, DisplayName: m.Name));
             var selected = forQueries ? Metric.QueryMeasure : Metric.Measure;
 
             tsMeasures.DropDownItems.Clear();
@@ -444,40 +417,6 @@ namespace DBADashGUI.Performance
                 tsMeasures.DropDownItems.Add(itm);
             }
         }
-
-        private class Measure
-        {
-            public string Name { get; set; }
-            public string DisplayName { get; init; }
-            public string LabelFormat { get; init; }
-        }
-
-        private class Measures : Dictionary<string, Measure>
-        {
-            public void Add(string Name, string displayName, string labelFormat)
-            {
-                Add(Name, new Measure() { Name = Name, DisplayName = displayName, LabelFormat = labelFormat });
-            }
-        }
-
-        private readonly Measures measures = new()
-            {
-                {"TotalDuration", "Total Duration","#,##0.000 sec"},
-                {"duration_ms_per_sec","Duration (ms/sec)","#,##0.000 ms/sec"},
-                {"AvgDuration", "Avg Duration","#,##0.000 sec"},
-                {"TotalCPU", "Total CPU","#,##0.000 sec"},
-                {"cpu_ms_per_sec", "CPU (ms/sec)","#,##0.000 ms/sec"},
-                {"AvgCPU","Avg CPU", "#,##0.000  sec"},
-                {"ExecutionCount", "Execution Count","N0"},
-                {"ExecutionsPerMin", "Executions Per Min","#,##0.000"},
-                {"MaxExecutionsPerMin", "Max Executions Per Min","#,##0.000"},
-                {"TotalLogicalReads","Total Logical Reads","N0" },
-                {"AvgLogicalReads","Avg Logical Reads","N0" },
-                {"TotalPhysicalReads","Total Physical Reads" ,"N0"},
-                {"AvgPhysicalReads","Avg Physical Reads" ,"N0"},
-                {"TotalWrites","Total Writes" ,"N0"},
-                {"AvgWrites","Avg Writes","N0" }
-            };
 
         private void ObjectExecution_Load(object sender, EventArgs e)
         {

@@ -50,6 +50,10 @@
         {
             @PickerInput(picker)
         }
+        @if (Behaviour is MetricsReport)
+        {
+            <MetricsBar Request="current" Disabled="loading" OnShow="to => ShowAsync(to.Request, to.IsNew)" OnNote="text => note = text" />
+        }
         @if (current.Report.ShowStatusFilter)
         {
             <details class="menu">
@@ -178,7 +182,14 @@
                         {
                             <figcaption>
                                 @image.Title
-                                @if (image == images[0] && Behaviour?.WithoutChart(run) is { } without)
+                                @if (image.Owner is { } owner)
+                                {
+                                    @if (images.Find(i => i.Owner == owner) == image)
+                                    {
+                                        @MetricTools(owner, image.Title)
+                                    }
+                                }
+                                else if (image == images[0] && Behaviour?.WithoutChart(run) is { } without)
                                 {
                                     <button type="button" class="close" title="Close this chart" aria-label="Close the chart of @image.Title" disabled="@loading" @onclick="() => ShowAsync(without, true)">×</button>
                                 }
@@ -186,7 +197,7 @@
                         }
                         @if (image.Source == null)
                         {
-                            <p class="empty">No data for this period.</p>
+                            <p class="empty">@(image.Message ?? "No data for this period.")</p>
                         }
                         else
                         {
@@ -203,7 +214,7 @@
                 }
             </div>
         }
-        @if (showTables || !HasHiddenTables)
+        @if ((showTables || !HasHiddenTables) && Behaviour?.ShowsRows(run.Request) != false)
         {
             @foreach (var result in ShownResults)
             {
@@ -231,6 +242,10 @@
             <DeadlockViewer @key="deadlock" Target="deadlock" Dark="Dark" OnClose="BackAsync" />
             break;
     }
+    @if (setting is { } set && MetricsReport.Charts(current) is var metrics && set < metrics.Count)
+    {
+        <ChartSettings @key="ToolsID(set)" Metric="metrics[set]" Under="@ToolsID(set)" OnChange="metric => ShowAsync(MetricsReport.Replace(current, set, metric), false)" OnClose="() => setting = null" />
+    }
     @if (confirming is { } change)
     {
         <ChangeDialog @key="change" Change="change" OnClose="() => confirming = null" OnConfirm="choice => ChangeAsync(change, choice)" />
@@ -241,7 +256,8 @@
     /// <param name="Points">JSON, for the script to show tooltips from</param>
     /// <param name="Key">Of this drawing of it, so a click on one that has since been replaced isn't taken as one on its replacement</param>
     /// <param name="Rows">What the points that can be opened are of.  The page only has their numbers</param>
-    private sealed record ChartImage(string? Title, string? Source, IReadOnlyList<ReportChartLegendItem> Legend, bool IsPie, string? Points, int Width, int Height, string Key, LinkColumnInfo? Link, IReadOnlyList<DataRow> Rows);
+    /// <param name="Message">Why there is no picture, if it isn't that there is no data for the period</param>
+    private sealed record ChartImage(string? Title, string? Source, IReadOnlyList<ReportChartLegendItem> Legend, bool IsPie, string? Points, int Width, int Height, string Key, LinkColumnInfo? Link, IReadOnlyList<DataRow> Rows, int? Owner = null, string? Message = null);
 
     /// <summary>What decides how the charts are drawn</summary>
     /// <param name="Baseline">With its lines, or null without</param>
@@ -304,6 +320,10 @@
     private ReportGrids grids = ReportGrids.Default;
     private int selectedResult = -1;
     private object? viewer;
+
+    /// <summary>The chart of the Metrics tab that the settings of are open</summary>
+    private int? setting;
+    private readonly string id = Guid.NewGuid().ToString("N");
 
     /// <summary>What someone is being asked about</summary>
     private InstanceChange? confirming;
@@ -542,16 +562,23 @@
     {
         running?.Cancel();
         var mine = running = new CancellationTokenSource();
-        var request = current;
-        Remember();
         var started = Time.GetUtcNow();
         (loading, error, needsParameters) = (true, null, false);
-        var laterExtras = Runner.GetExtrasAsync(request, Scope, mine.Token);
+        var laterExtras = Task.FromResult(ReportExtras.None);
         try
         {
+            if (Behaviour != null && await Behaviour.StartAsync(Repository, current, mine.Token) is { } start)
+            {
+                if (mine != running) return;
+                (current, note) = (start.Request, start.Note);
+            }
+            var request = current;
+            Remember();
+            laterExtras = Runner.GetExtrasAsync(request, Scope, mine.Token);
             foreach (var picker in Pickers.Where(p => !pickerItems.ContainsKey(p))) pickerItems[picker] = await ItemsAsync(picker);
             var loaded = await Runner.RunAsync(request, Scope, mine.Token, again ? null : run);
             await measured.Task.WaitAsync(mine.Token);
+            if (loaded.Charts.Any(c => c.Error != null)) loaded = loaded with { Charts = loaded.Charts.Select(c => c.Error is { } problem ? c with { Message = Errors.Describe(problem) } : c).ToList() };
             var drawing = new Drawing(space, null);
             var drawn = await DrawAsync(loaded, drawing, mine.Token);
             var colors = await Task.Run(() => CellColors.In(loaded, drawn.SelectMany(d => d.Legend).Select(l => l.HtmlColor)), mine.Token);
@@ -626,14 +653,14 @@
         {
             token.ThrowIfCancellationRequested();
             var title = chart.Title ?? chart.Config.ChartTitle;
-            if (!chart.HasData) return new ChartImage(title, null, [], false, null, 0, 0, string.Empty, null, []);
+            if (!chart.HasData) return new ChartImage(title, null, [], false, null, 0, 0, string.Empty, null, [], chart.Owner, chart.Message);
             var isPie = chart.Config is DBADashGUI.Charts.PieChartConfiguration;
             var height = isPie ? size.PieSize(columns) : ChartSpace.Height;
             var width = isPie ? height : size.ChartWidth(columns, index == 0 ? firstSpan : 1);
             var points = ReportLinks.ForPoints(chart, loaded, Catalogue);
             var drawn = chart.Render(width, height, fore, back, withPoints: true, size.Scale(width), points?.IsFor);
             return new ChartImage(title, "data:image/png;base64," + Convert.ToBase64String(drawn.Png), drawn.Legend, isPie, JsonSerializer.Serialize(drawn.Points, PointsJson), width, height,
-                Guid.NewGuid().ToString("N"), points?.Link, drawn.Rows);
+                Guid.NewGuid().ToString("N"), points?.Link, drawn.Rows, chart.Owner);
         }).ToList(), token);
     }
 
@@ -662,7 +689,7 @@
     private void Open(ReportRequest request, ReportGrids itsGrids)
     {
         current = request;
-        (viewer, note) = (null, null);
+        (viewer, note, setting) = (null, null, null);
         // The list stays as it is under the chart of something else in it
         if (run == null || Behaviour?.HasSameRows(request, run.Request) != true) (run, images, insights, extras, typedFilter, grids, selectedResult, showTables) = (null, [], [], ReportExtras.None, itsGrids.Text, itsGrids, -1, false);
         else Keep();
@@ -850,6 +877,21 @@
                 </select>
             </label>
         }
+    };
+
+    private string ToolsID(int chart) => $"chart-{id}-{chart}";
+
+    /// <summary>What can be done with a chart that someone added</summary>
+    private RenderFragment MetricTools(int chart, string title) => __builder =>
+    {
+        <span class="tools">
+            <button type="button" id="@ToolsID(chart)" title="Chart settings" aria-label="Settings of the chart of @title" aria-haspopup="dialog" disabled="@loading" @onclick="() => setting = chart">⚙</button>
+            @if (chart > 0)
+            {
+                <button type="button" title="Move this chart up" aria-label="Move the chart of @title up" disabled="@loading" @onclick="() => ShowAsync(MetricsReport.MoveUp(current, chart), false)">↑</button>
+            }
+            <button type="button" title="Close this chart" aria-label="Close the chart of @title" disabled="@loading" @onclick="() => ShowAsync(MetricsReport.Remove(current, chart), true)">×</button>
+        </span>
     };
 
     private static bool Same(object? a, object? b) => a is null or DBNull ? b is null or DBNull : string.Equals(Convert.ToString(a, CultureInfo.InvariantCulture), Convert.ToString(b, CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase);

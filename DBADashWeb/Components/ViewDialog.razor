@@ -1,0 +1,111 @@
+@using DBADashWeb.Reports
+@implements IAsyncDisposable
+@inject PageScript Script
+@inject PageErrors Errors
+@* Asks what to save a view as, or whether to delete one. *@
+
+<dialog class="viewer confirm" aria-labelledby="view-title" @ref="dialog" @onkeydown="KeyAsync">
+    <div class="viewer-bar"><h3 id="view-title">@(Delete == null ? "Save view" : $"Delete the view {Delete.Name}?")</h3></div>
+    <form @onsubmit="ConfirmAsync">
+        <div class="confirm-body">
+            @if (Delete == null)
+            {
+                <label>Name <input type="text" maxlength="@SavedView.MaxNameLength" disabled="@isDefault" @ref="first" @bind="name" @bind:event="oninput" /></label>
+                <label class="tick"><input type="checkbox" @bind="isDefault" /> Open it whenever the tab is opened</label>
+                @if (CanManageGlobal)
+                {
+                    <label class="tick"><input type="checkbox" @bind="isGlobal" /> Save it for everyone</label>
+                }
+                @if (Replaces)
+                {
+                    <p role="status">There is a view with this name@(isGlobal ? " for everyone" : null) already.  It will be replaced.</p>
+                }
+                <p class="faint">It can be opened in the Windows app too.</p>
+            }
+            else
+            {
+                <p>@(Delete.IsGlobal ? "It will be deleted for everyone, here and in the Windows app." : "It will be deleted here and in the Windows app.")</p>
+            }
+            @if (error != null)
+            {
+                <p class="error" role="alert">@error</p>
+            }
+        </div>
+        <div class="confirm-buttons">
+            <button type="button" @onclick="OnClose">Cancel</button>
+            <button type="submit" class="primary" disabled="@(busy || Name.Length == 0)">@(Delete != null ? "Delete" : Replaces ? "Replace" : "Save")</button>
+        </div>
+    </form>
+</dialog>
+
+@code {
+    /// <summary>The one to delete, or null to save one</summary>
+    [Parameter] public ViewName? Delete { get; set; }
+    [Parameter, EditorRequired] public IReadOnlyList<SavedView> Views { get; set; } = [];
+
+    /// <summary>What it is likely to be saved as</summary>
+    [Parameter] public ViewName? Last { get; set; }
+    [Parameter] public bool CanManageGlobal { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter, EditorRequired] public Func<ViewName, Task> OnConfirm { get; set; } = null!;
+
+    private ElementReference dialog;
+    private ElementReference first;
+    private IJSObjectReference? open;
+    private string? name;
+    private bool isDefault;
+    private bool isGlobal;
+    private bool busy;
+    private string? error;
+
+    private string Name => Delete?.Name ?? (isDefault ? SavedView.DefaultName : name?.Trim() ?? string.Empty);
+    private bool Replaces => Views.Any(v => v.IsGlobal == isGlobal && v.Name.Equals(Name, StringComparison.OrdinalIgnoreCase));
+
+    protected override void OnInitialized()
+    {
+        isGlobal = CanManageGlobal && Last?.IsGlobal == true;
+        isDefault = Last?.Name.Equals(SavedView.DefaultName, StringComparison.OrdinalIgnoreCase) == true;
+        name = isDefault ? null : Last?.Name;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        open = await Script.OpenDialogAsync(dialog);
+        if (Delete == null && !isDefault) await first.FocusAsync();
+    }
+
+    private Task KeyAsync(KeyboardEventArgs e) => e.Key == "Escape" ? OnClose.InvokeAsync() : Task.CompletedTask;
+
+    private async Task ConfirmAsync()
+    {
+        if (busy || Name.Length == 0) return;
+        (busy, error) = (true, null);
+        try
+        {
+            await OnConfirm(Delete ?? new ViewName(Name, isGlobal));
+        }
+        catch (Exception ex)
+        {
+            error = Errors.Describe(ex);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (open == null) return;
+            await open.InvokeVoidAsync("close");
+            await open.DisposeAsync();
+        }
+        catch (Exception ex) when (ex is JSDisconnectedException or JSException or OperationCanceledException)
+        {
+            // The page has gone
+        }
+    }
+}

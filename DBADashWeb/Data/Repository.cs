@@ -1,5 +1,6 @@
 using DBADash.PerformanceInsights;
 using DBADash.Reports;
+using DBADashWeb.Reports;
 using DBADashWeb.Security;
 using Microsoft.Data.SqlClient;
 using System.Data;
@@ -360,10 +361,10 @@ public sealed class Repository(UserSession session, RepositoryConnections connec
     {
         var access = await session.GetAccessAsync();
         SqlParameter Output(string name, SqlDbType type, int size = 0) => new(name, type, size) { Direction = ParameterDirection.Output };
-        var (userID, timeZone, theme, isAdmin) = (Output("@UserID", SqlDbType.Int), Output("@TimeZone", SqlDbType.VarChar, 50), Output("@Theme", SqlDbType.VarChar, 50), Output("@IsAdmin", SqlDbType.Bit));
-        var roles = await QueryAsync("DBADash.User_Get", [new SqlParameter("@UserName", access.RepositoryUserName), userID, Output("@ManageGlobalViews", SqlDbType.Bit), timeZone, theme, isAdmin], token);
+        var (userID, global, timeZone, theme, isAdmin) = (Output("@UserID", SqlDbType.Int), Output("@ManageGlobalViews", SqlDbType.Bit), Output("@TimeZone", SqlDbType.VarChar, 50), Output("@Theme", SqlDbType.VarChar, 50), Output("@IsAdmin", SqlDbType.Bit));
+        var roles = await QueryAsync("DBADash.User_Get", [new SqlParameter("@UserName", access.RepositoryUserName), userID, global, timeZone, theme, isAdmin], token);
         return new UserProfile(access.UserName, (int)userID.Value, timeZone.Value as string, theme.Value as string, isAdmin.Value is true,
-            roles.Rows.Cast<DataRow>().Select(r => (string)r["name"]).ToHashSet(StringComparer.OrdinalIgnoreCase));
+            roles.Rows.Cast<DataRow>().Select(r => (string)r["name"]).ToHashSet(StringComparer.OrdinalIgnoreCase)) { CanManageGlobalViews = access.IsAdministrator || global.Value is true };
     }
 
     /// <summary>Saves the person's settings.  Whose they are comes from their sign-in, not from the page.</summary>
@@ -371,6 +372,53 @@ public sealed class Repository(UserSession session, RepositoryConnections connec
     {
         var user = await GetUserAsync(token);
         await QueryAsync("DBADash.User_Upd", [new SqlParameter("@UserID", user.UserID), new SqlParameter("@TimeZone", (object?)timeZone ?? DBNull.Value), new SqlParameter("@Theme", (object?)theme ?? DBNull.Value)], token);
+    }
+
+    /// <summary>The person's own saved views and the ones for everyone, and whether they can change those</summary>
+    public async Task<(IReadOnlyList<SavedView> Views, bool CanManageGlobal)> GetSavedViewsAsync(ViewTypes type, CancellationToken token = default)
+    {
+        var user = await GetUserAsync(token);
+        return ([.. await GetAsync(user.UserID, false), .. await GetAsync(SavedView.GlobalUserID, true)], user.CanManageGlobalViews);
+
+        async Task<IEnumerable<SavedView>> GetAsync(int userID, bool isGlobal) =>
+            (await QueryAsync("DBADash.SavedViews_Get", [new SqlParameter("@UserID", userID), new SqlParameter("@ViewType", (byte)type)], token)).Rows.Cast<DataRow>().Select(r => new SavedView((string)r["Name"], isGlobal, (string)r["SavedObject"]));
+    }
+
+    /// <summary>Saves a view, in place of any there is with the name.  Whose it is comes from their sign-in, not from the page.</summary>
+    public async Task SaveViewAsync(ViewTypes type, SavedView view, CancellationToken token = default)
+    {
+        var name = view.Name.Trim();
+        if (name.Length is 0 or > SavedView.MaxNameLength) throw new ReportException($"The name of a view is up to {SavedView.MaxNameLength} characters.");
+        await ChangeViewAsync("Upd", view.IsGlobal, [new SqlParameter("@Name", name), new SqlParameter("@ViewType", (byte)type), new SqlParameter("@SavedObject", view.Json)], token);
+    }
+
+    public async Task DeleteViewAsync(ViewTypes type, string name, bool isGlobal, CancellationToken token = default) =>
+        await ChangeViewAsync("Del", isGlobal, [new SqlParameter("@Name", name), new SqlParameter("@ViewType", (byte)type)], token);
+
+    /// <summary>
+    /// People's own views are saved as their database user.  An administrator's is shared with people who aren't, so the repository can't tell that they
+    /// can change the views for everyone: the app's own login does it for them.
+    /// </summary>
+    private async Task ChangeViewAsync(string change, bool isGlobal, SqlParameter[] parameters, CancellationToken token)
+    {
+        var user = await GetUserAsync(token);
+        if (isGlobal && !user.CanManageGlobalViews) throw new ReportException("You don't have permission to change the views for everyone.");
+        if (isGlobal && (await session.GetAccessAsync()).IsAdministrator)
+        {
+            await using var connection = await connections.OpenAsAppAsync(token);
+            await using var command = new SqlCommand("Web.GlobalView_" + change, connection) { CommandType = CommandType.StoredProcedure };
+            command.Parameters.AddRange(parameters);
+            await command.ExecuteNonQueryAsync(token);
+            return;
+        }
+        try
+        {
+            await QueryAsync("DBADash.SavedViews_" + change, [new SqlParameter("@UserID", isGlobal ? SavedView.GlobalUserID : user.UserID), .. parameters], token);
+        }
+        catch (SqlException ex) when (ex.Number == 229)
+        {
+            throw new ReportException("The repository doesn't let you save or delete views.  It is allowed when the repository is upgraded to the version of the web app.");
+        }
     }
 
     /// <summary>The instance that one of <see cref="InstanceGuard.OwnedIDs"/> belongs to</summary>
@@ -433,4 +481,8 @@ public sealed record Definition(string? Text, DateTime CheckedUtc);
 
 public sealed record Tag(int TagID, string Name, string Value);
 
-public sealed record UserProfile(string UserName, int UserID, string? TimeZone, string? Theme, bool IsAdmin, IReadOnlySet<string> Roles);
+public sealed record UserProfile(string UserName, int UserID, string? TimeZone, string? Theme, bool IsAdmin, IReadOnlySet<string> Roles)
+{
+    /// <summary>Can they change the saved views that are for everyone?</summary>
+    public bool CanManageGlobalViews { get; init; }
+}

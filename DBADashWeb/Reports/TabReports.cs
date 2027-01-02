@@ -29,7 +29,7 @@ public static class TabReports
             "Slow Queries" => [SlowQueriesReport.Summary],
             "Running Queries" => one ? [RunningQueriesHistory] : [RunningQueriesNow],
             "Performance" => [Performance],
-            "Metrics" => [Metrics],
+            "Metrics" => [MetricsReport.Report],
             "Object Execution" => [ObjectExecutionReport.Report],
             "Query Stats" => [QueryStatsChartsReport.Instance],
             "Waits" => [WaitsReport.Report],
@@ -211,24 +211,14 @@ public static class TabReports
         LoadCharts = (run, scope) => PerformanceReportCharts.GetAsync(run, scope.InstanceID ?? throw new ReportException("Select an instance."), scope.InstanceDatabaseID, scope.FromUtc, scope.ToUtc, scope.Zone)
     };
 
-    private static readonly WebReport MetricHistory = WithCharts(Report("Metric history", "PerformanceCounter_Get", "@CounterID INT," + InstanceAndDates,
-        Column("SnapshotDate", "Date"), Hidden("Value_Total"), Column("Value_Min", "Min"), Column("Value_Avg", "Avg"), Column("Value_Max", "Max"), Column("Value_SampleCount", "Samples")),
-        DateGrouping, Chart("", "SnapshotDate", ["Value_Avg", "Value_Max"]));
-
     /// <summary>The columns of dbo.PerformanceCounterSummary_Get</summary>
     /// <param name="link">What the counter opens</param>
-    internal static (string, ColumnMetadata)[] CounterColumns(LinkColumnInfo link) =>
+    internal static (string, ColumnMetadata)[] CounterColumns(LinkColumnInfo link, params (string, ColumnMetadata)[] besideName) =>
     [
         Column("object_name", "Object"), Column("counter_name", "Counter", link),
-        Column("instance_name", "Counter Instance"), Column("CurrentValue", "Current"), Column("AvgValue", "Avg"), Column("MinValue", "Min"), Column("MaxValue", "Max"), Column("TotalValue", "Total"), Column("SampleCount", "Samples"),
+        Column("instance_name", "Counter Instance"), .. besideName, Column("CurrentValue", "Current"), Column("AvgValue", "Avg"), Column("MinValue", "Min"), Column("MaxValue", "Max"), Column("TotalValue", "Total"), Column("SampleCount", "Samples"),
         Hidden("CriticalFrom"), Hidden("CriticalTo"), Hidden("WarningFrom"), Hidden("WarningTo"), Hidden("GoodFrom"), Hidden("GoodTo"), Hidden("StatusSort"), Hidden("Status")
     ];
-
-    private static readonly WebReport Metrics = Report("Metrics", "PerformanceCounterSummary_Get", InstanceAndDates + ",@Search NVARCHAR",
-        CounterColumns(new SystemDrillDownLinkColumnInfo
-        {
-            ReportFactory = () => MetricHistory, ColumnToParameterMap = new Dictionary<string, string> { ["@CounterID"] = "CounterID", ["@InstanceID"] = "InstanceID" }, ChildPanelTitle = "{object_name} {counter_name} {instance_name}"
-        }));
 
     private static readonly (string, ColumnMetadata)[] RunningQueryCounts =
     [

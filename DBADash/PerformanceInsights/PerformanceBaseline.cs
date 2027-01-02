@@ -16,7 +16,9 @@ namespace DBADash.PerformanceInsights
     public sealed record BaselineMeasure(Func<PerformanceHour, double?> Value, Color? Color = null)
     {
         public static readonly BaselineMeasure CPU = new(h => h.CPUSamples > 0 ? h.AvgCPU : null);
+        public static readonly BaselineMeasure MaxCPU = new(h => h.CPUSamples > 0 ? h.MaxCPU : null);
         public static readonly BaselineMeasure Waits = Of("Waits");
+        public static readonly BaselineMeasure CriticalWaits = Of("CriticalWaits");
         public static readonly BaselineMeasure LockWaits = Of("LockWaits");
         /// <summary>A lighter shade of the MB/sec line, the first of the IO chart, so the two read as a pair</summary>
         public static readonly BaselineMeasure MBsec = Of("MBsec") with { Color = Lighter(ChartSeriesPalette.ColourAt(0), 0.45) };

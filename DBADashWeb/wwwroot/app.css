@@ -101,6 +101,7 @@ main h1 { margin: 0; padding: 6px 10px; font-size: 14px; font-weight: 600; overf
 .grid > .chips { margin-bottom: 4px; }
 .popup { position: fixed; inset: auto; margin: 0; width: 320px; } .popup:not(:popover-open) { display: none; } .popup > * { flex: none; } .popup > button { text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .filter-value { display: flex; align-items: center; gap: 4px; } .filter-value input { flex: 1; min-width: 0; } .popup p { margin: 0; } .popup hr { width: 100%; margin: 2px 0; border: 0; border-top: 1px solid var(--line); }
+.popup .ticks { display: flex; flex-wrap: wrap; gap: 4px 16px; } .popup label > select, .popup label > input[type=text], .popup label > input[type=number] { margin-left: 6px; max-width: 100%; } .popup input[type=number] { width: 110px; }
 .popup-values { max-height: 240px; overflow: auto; } .popup-values label { display: flex; align-items: center; gap: 6px; } .popup-values label span:not(.faint) { flex: 1; min-width: 0; overflow-wrap: anywhere; } .popup-buttons { display: flex; flex-wrap: wrap; gap: 4px; }
 .table th button { width: 100%; padding: 5px 8px; border: 0; border-radius: 0; text-align: left; white-space: nowrap; color: var(--tab-fore); background: none; font-weight: 600; }
 .table th[aria-sort=ascending] .sort::after { content: " ▲"; } .table th[aria-sort=descending] .sort::after { content: " ▼"; }
@@ -115,7 +116,8 @@ main h1 { margin: 0; padding: 6px 10px; font-size: 14px; font-weight: 600; overf
 .columns-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .columns-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); } .columns-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .span-2 { grid-column: span 2; } .span-3 { grid-column: span 3; } .span-4 { grid-column: span 4; }
 .charts figure { margin: 0; padding: 6px; background: var(--chart-back); border: 1px solid var(--line); }
-.charts figcaption { font-weight: 600; display: flex; justify-content: space-between; gap: 8px; } .charts .close { flex: none; padding: 0 6px; border: 0; color: inherit; background: none; } .charts img { display: block; max-width: 100%; height: auto; }
+.charts figcaption { font-weight: 600; display: flex; justify-content: space-between; gap: 8px; } .charts .close { flex: none; padding: 0 6px; border: 0; color: inherit; background: none; } .charts .tools { flex: none; white-space: nowrap; } .charts .tools button { padding: 0 6px; border: 0; color: inherit; background: none; } .charts figcaption { overflow-wrap: anywhere; }
+.charts img { display: block; max-width: 100%; height: auto; }
 .charts img.opens { cursor: pointer; } .charts img:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
 .charts .pie { display: grid; grid-template-columns: minmax(0, 320px) minmax(0, 1fr); align-items: center; gap: 4px 20px; }
 .pie figcaption { grid-column: 1 / -1; } .charts .pie .legend { flex-flow: column wrap; align-content: flex-start; max-height: 320px; overflow-x: auto; }
@@ -145,6 +147,7 @@ main h1 { margin: 0; padding: 6px 10px; font-size: 14px; font-weight: 600; overf
 .viewer.confirm { margin: 0; padding: 0; color: inherit; inset: 15vh auto auto 50%; width: 560px; max-width: calc(100vw - 32px); max-height: 75vh; transform: translateX(-50%); }
 .confirm-body { padding: 4px 12px; overflow: auto; overflow-wrap: anywhere; } .confirm-body dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 8px 0; } .confirm-body dt { opacity: .75; } .confirm-body dd { margin: 0; }
 .confirm-body label { display: flex; align-items: center; gap: 8px; margin: 8px 0; } .confirm-body input, .confirm-body select { flex: 1; min-width: 0; }
+.confirm-body input[type=checkbox] { flex: none; }
 .confirm-buttons { display: flex; justify-content: flex-end; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--line); }
 .viewer pre { flex: 1; margin: 0; padding: 12px; overflow: auto; white-space: pre-wrap; font: 13px Consolas, monospace; background: var(--grid-back); }
 .session { margin-top: 12px; } .session > .tabs { margin-bottom: 8px; }

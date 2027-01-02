@@ -12,7 +12,7 @@ namespace DBADashWeb.Security;
 public static class InstanceGuard
 {
     /// <summary>Procedures with nothing about an instance in what they return.</summary>
-    private static readonly HashSet<string> NoInstanceData = new(StringComparer.OrdinalIgnoreCase) { "DBADash.User_Get", "DBADash.User_Upd" };
+    private static readonly HashSet<string> NoInstanceData = new(StringComparer.OrdinalIgnoreCase) { "DBADash.User_Get", "DBADash.User_Upd", "DBADash.SavedViews_Get", "DBADash.SavedViews_Upd", "DBADash.SavedViews_Del" };
 
     private static readonly HashSet<string> NameParameters = new(StringComparer.OrdinalIgnoreCase)
         { "Instance", "InstanceName", "InstanceDisplayName", "InstanceGroupName", "ConnectionID", "InstanceNames", "Instances" };
@@ -28,7 +28,7 @@ public static class InstanceGuard
         "dbo.JobSteps_Get@JobID", "dbo.JobExecution_Get@job_id", "dbo.JobExecution_Get@instance_id",
         "dbo.ElasticJobHistory_Get@JobID", "dbo.ElasticJobHistory_Get@StepID", "dbo.ElasticJobHistory_Get@job_execution_id",
         "dbo.ElasticJobSteps_Get@JobID",
-        "dbo.DBOptionsDetail_Get@InstanceGroupName", "dbo.TableIndexes_Get@object_id", "dbo.PerformanceCounter_Get@CounterID", "dbo.RunningQueries_Get@SessionID", "dbo.RunningQueriesSessionLatestSnapshot_Get@session_id", "dbo.SessionWaits_Get@SessionID", "dbo.DBFileSnapshot_Get@DataSpaceID",
+        "dbo.DBOptionsDetail_Get@InstanceGroupName", "dbo.TableIndexes_Get@object_id", "dbo.PerformanceCounter_Get@CounterID", "dbo.PerformanceCounter_Get@CounterIDs", "dbo.RunningQueries_Get@SessionID", "dbo.RunningQueriesSessionLatestSnapshot_Get@session_id", "dbo.SessionWaits_Get@SessionID", "dbo.DBFileSnapshot_Get@DataSpaceID",
         "dbo.SlowQueriesSummary_Get@SessionID", "dbo.SlowQueriesSummary_Get@ExcludeSessionID", "dbo.SlowQueriesDetail_Get@SessionID", "dbo.SlowQueriesDetail_Get@ExcludeSessionID",
         "dbo.QueryStats_Get@StatementID", "dbo.QueryStats_Get@MissingIndexID", "dbo.QueryStats_Get@PlanIndexID"
     };

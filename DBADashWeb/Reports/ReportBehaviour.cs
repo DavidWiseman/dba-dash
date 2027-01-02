@@ -59,6 +59,19 @@ public abstract class ReportBehaviour
 
     public virtual Task<List<ReportChart>> LoadChartsAsync(PerformanceReportCharts.RunProcedure run, ReportRequest request, ReportScope scope, IReadOnlyList<DataRow> rows) => Task.FromResult(new List<ReportChart>());
 
+    /// <summary>As the other, where some of the charts that are shown can be kept</summary>
+    /// <param name="shown">For the same instance and dates, or null to load them all</param>
+    public virtual Task<List<ReportChart>> LoadChartsAsync(PerformanceReportCharts.RunProcedure run, ReportRequest request, ReportScope scope, IReadOnlyList<DataRow> rows, ReportRun? shown) => LoadChartsAsync(run, request, scope, rows);
+
+    /// <summary>Loads what else there is to say about what is shown.  It is shown without waiting for it</summary>
+    public virtual Task<ReportExtras> GetExtrasAsync(Repository repository, ReportRequest request, ReportScope scope, ILogger log, CancellationToken token) => Task.FromResult(ReportExtras.None);
+
+    /// <summary>What it opens with, where that has to be read.  Null if it has it already</summary>
+    public virtual Task<(ReportRequest Request, string? Note)?> StartAsync(Repository repository, ReportRequest request, CancellationToken token) => Task.FromResult<(ReportRequest, string?)?>(null);
+
+    /// <summary>Are the rows shown, or only the charts?</summary>
+    public virtual bool ShowsRows(ReportRequest request) => true;
+
     /// <summary>Something to say above the rows</summary>
     /// <param name="rows">How many there are</param>
     public virtual string? Note(ReportRequest request, ReportScope scope, int rows) => null;

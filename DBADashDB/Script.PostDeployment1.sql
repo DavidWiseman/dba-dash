@@ -175,6 +175,11 @@ GRANT SELECT ON SCHEMA::DBADash TO AppReadOnly
 GRANT EXEC ON TYPE::dbo.IDs TO AppReadOnly
 -- for setting timezone & theme
 GRANT EXEC ON DBADash.User_Upd TO AppReadOnly
+-- for their own saved views.  The procedures need ManageGlobalViews for the ones for everyone.
+-- They don't check that @UserID is the caller's own, as people share a database user in the web app.  Someone could change another person's view by
+-- running them directly, which is accepted: it is only the layout of a page, and User_Upd is the same.
+GRANT EXEC ON DBADash.SavedViews_Upd TO AppReadOnly
+GRANT EXEC ON DBADash.SavedViews_Del TO AppReadOnly
 
 EXEC sp_executesql @GrantAppReadOnlySQL
 

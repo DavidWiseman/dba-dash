@@ -1,0 +1,205 @@
+@using DBADash.PerformanceInsights
+@using DBADash.Reports
+@using DBADashGUI
+@using DBADashGUI.Charts
+@using DBADashGUI.Performance
+@using DBADashWeb.Reports
+@using System.Globalization
+@* What a chart of the Metrics tab shows and how, which is what is saved with a view.  Each change is made at once. *@
+
+<Popup Label="Chart settings" Under="@Under" IsWide="true" OnClose="OnClose">
+    <strong>Chart settings</strong>
+    @switch (Metric)
+    {
+        case PerformanceCounterMetric counters:
+            <label>Title <input type="text" maxlength="200" placeholder="@Untitled(counters)" value="@counters.Title" @onchange="e => ChangeAsync(counters, c => c.Title = (e.Value as string)?.Trim() ?? string.Empty)" /></label>
+            <div class="popup-table">
+                <table>
+                    <thead>
+                        <tr>
+                            <th scope="col">Counter</th>
+                            @foreach (var (_, text) in Aggregates)
+                            {
+                                <th scope="col">@text</th>
+                            }
+                            <th scope="col"><span class="unseen">Remove</span></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @for (var i = 0; i < counters.Counters.Count; i++)
+                        {
+                            var index = i;
+                            var counter = counters.Counters[index];
+                            var shown = counters.GetAggregates(counter);
+                            <tr>
+                                <th scope="row">@counter.FullName</th>
+                                @foreach (var (aggregate, text) in Aggregates)
+                                {
+                                    var isShown = shown.Contains(aggregate);
+                                    <td><input type="checkbox" aria-label="@text of @counter.FullName" checked="@isShown" disabled="@(isShown && shown.Count == 1)" @onchange="e => ChangeAsync(counters, c => Set(c, index, aggregate, e.Value is true))" /></td>
+                                }
+                                <td>
+                                    @if (counters.Counters.Count > 1)
+                                    {
+                                        <button type="button" title="Take it off this chart" aria-label="Remove @counter.FullName" @onclick="() => ChangeAsync(counters, c => c.Counters.RemoveAt(index))">×</button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <label>Chart type
+                <select value="@counters.ChartType" @onchange="e => ChangeAsync(counters, c => c.ChartType = Enum.Parse<ChartTypes>((string)e.Value!))">
+                    <option value="@ChartTypes.Line">Line</option>
+                    <option value="@ChartTypes.StackedArea">Stacked area</option>
+                    <option value="@ChartTypes.StackedColumn">Stacked columns</option>
+                    <option value="@ChartTypes.Column">Columns</option>
+                    <option value="@ChartTypes.Scatter">Points</option>
+                </select>
+            </label>
+            @if (counters.ChartType is ChartTypes.Line or ChartTypes.StackedArea)
+            {
+                <div class="ticks">
+                    @if (counters.ChartType == ChartTypes.Line)
+                    {
+                        <label><input type="checkbox" checked="@counters.LineFill" @onchange="e => ChangeAsync(counters, c => c.LineFill = e.Value is true)" /> Fill</label>
+                    }
+                    <label><input type="checkbox" checked="@counters.ShowPoints" @onchange="e => ChangeAsync(counters, c => c.ShowPoints = e.Value is true)" /> Points</label>
+                    <label><input type="checkbox" checked="@counters.SmoothLines" @onchange="e => ChangeAsync(counters, c => c.SmoothLines = e.Value is true)" /> Smooth</label>
+                </div>
+            }
+            <label>Baseline
+                <select value="@counters.CompareSelection" @onchange="e => ChangeAsync(counters, c => c.CompareSelection = (string)e.Value!)">
+                    @foreach (var (text, key) in BaselinePeriods.Options)
+                    {
+                        <option value="@key">@text</option>
+                    }
+                </select>
+            </label>
+            @if (counters.CompareSelection != BaselinePeriods.None)
+            {
+                <label><input type="checkbox" checked="@counters.CompareAverage" @onchange="e => ChangeAsync(counters, c => c.CompareAverage = e.Value is true)" /> Draw the baseline as its average</label>
+            }
+            <div class="ticks">
+                <label>Lowest <input type="number" step="any" placeholder="Auto" value="@Text(counters.YAxisMin)" @onchange="e => ChangeAsync(counters, c => c.YAxisMin = Number(e))" /></label>
+                <label>Highest <input type="number" step="any" placeholder="Auto" value="@Text(counters.YAxisMax)" @onchange="e => ChangeAsync(counters, c => c.YAxisMax = Number(e))" /></label>
+            </div>
+            break;
+        case CPUMetric cpu:
+            <label>Show
+                <select value="@cpu.AggregateType" @onchange="e => ChangeAsync(cpu, c => c.AggregateType = Enum.Parse<IMetric.AggregateTypes>((string)e.Value!))">
+                    <option value="@IMetric.AggregateTypes.Avg">Average</option>
+                    <option value="@IMetric.AggregateTypes.Max">Maximum</option>
+                </select>
+            </label>
+            break;
+        case WaitMetric waits:
+            <label>Wait type <input type="text" maxlength="60" placeholder="All" value="@waits.WaitType" @onchange="e => ChangeAsync(waits, c => c.WaitType = (e.Value as string)?.Trim())" /></label>
+            <p class="faint">Use % for any text: PAGEIOLATCH%</p>
+            <label><input type="checkbox" checked="@waits.CriticalWaitsOnly" @onchange="e => ChangeAsync(waits, c => c.CriticalWaitsOnly = e.Value is true)" /> Critical waits only</label>
+            break;
+        case IOMetric io:
+            <label>Drive letter <input type="text" maxlength="1" placeholder="All" value="@io.Drive" @onchange="e => ChangeAsync(io, c => c.Drive = (e.Value as string)?.Trim().ToUpperInvariant())" /></label>
+            break;
+        case BlockingMetric blocking:
+            <label><input type="checkbox" checked="@blocking.BlockingSnapshots" @onchange="e => ChangeAsync(blocking, c => c.BlockingSnapshots = e.Value is true)" /> Blocked sessions</label>
+            <label><input type="checkbox" checked="@blocking.Deadlocks" @onchange="e => ChangeAsync(blocking, c => c.Deadlocks = e.Value is true)" /> Deadlocks</label>
+            <label><input type="checkbox" checked="@blocking.LockWaits" @onchange="e => ChangeAsync(blocking, c => c.LockWaits = e.Value is true)" /> Lock waits</label>
+            <label><input type="checkbox" checked="@blocking.DeadlockCountsFromCounter" @onchange="e => ChangeAsync(blocking, c => c.DeadlockCountsFromCounter = e.Value is true)" /> Count deadlocks from the performance counter</label>
+            break;
+        case ObjectExecutionMetric execution:
+            var isQueries = execution.Source == ObjectExecutionMetric.ExecutionStatsSources.Queries;
+            <label>Of
+                <select value="@execution.Source" @onchange="e => ChangeAsync(execution, c => c.Source = Enum.Parse<ObjectExecutionMetric.ExecutionStatsSources>((string)e.Value!))">
+                    <option value="@ObjectExecutionMetric.ExecutionStatsSources.Objects">Objects</option>
+                    <option value="@ObjectExecutionMetric.ExecutionStatsSources.Queries">Queries</option>
+                </select>
+            </label>
+            @if (isQueries)
+            {
+                <label>Measure
+                    <select value="@ExecutionStatsMeasures.FindQuery(execution.QueryMeasure).Key" @onchange="e => ChangeAsync(execution, c => c.QueryMeasure = (string)e.Value!)">
+                        @foreach (var measure in ExecutionStatsMeasures.Queries)
+                        {
+                            <option value="@measure.Key">@measure.Name</option>
+                        }
+                    </select>
+                </label>
+            }
+            else
+            {
+                <label>Measure
+                    <select value="@ExecutionStatsMeasures.FindObject(execution.Measure).Key" @onchange="e => ChangeAsync(execution, c => c.Measure = (string)e.Value!)">
+                        @foreach (var measure in ExecutionStatsMeasures.Objects)
+                        {
+                            <option value="@measure.Key">@measure.Name</option>
+                        }
+                    </select>
+                </label>
+            }
+            <label>Top <input type="number" min="1" max="50" value="@execution.TopRows" @onchange="e => ChangeAsync(execution, c => c.TopRows = (int)Math.Clamp(Number(e) ?? 5, 1, 50))" /></label>
+            <label><input type="checkbox" checked="@execution.IncludeOther" @onchange="e => ChangeAsync(execution, c => c.IncludeOther = e.Value is true)" /> Include the rest as {Other}</label>
+            break;
+        case ResourceGovernorResourcePoolMetric pools:
+            @Governor(pools.ChartType, pools.MetricsToDisplay, ResourceGovernorResourcePoolMetric.AllMetrics, type => ChangeAsync(pools, c => c.ChartType = type), (name, show) => ChangeAsync(pools, c => c.MetricsToDisplay = Toggle(c.MetricsToDisplay, name, show)))
+            break;
+        case ResourceGovernorWorkloadGroupsMetric groups:
+            @Governor(groups.ChartType, groups.MetricsToDisplay, ResourceGovernorWorkloadGroupsMetric.AllMetrics, type => ChangeAsync(groups, c => c.ChartType = type), (name, show) => ChangeAsync(groups, c => c.MetricsToDisplay = Toggle(c.MetricsToDisplay, name, show)))
+            break;
+    }
+</Popup>
+
+@code {
+    private static readonly (string Aggregate, string Text)[] Aggregates = [("Avg", "Avg"), ("Max", "Max"), ("Min", "Min"), ("Total", "Total"), ("SampleCount", "Samples")];
+
+    [Parameter, EditorRequired] public IMetric Metric { get; set; } = null!;
+    [Parameter, EditorRequired] public string Under { get; set; } = null!;
+
+    /// <summary>With a copy that has the change in it</summary>
+    [Parameter] public EventCallback<IMetric> OnChange { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private Task ChangeAsync<T>(T metric, Action<T> change) where T : IMetric
+    {
+        var changed = MetricsView.Copy(metric);
+        change(changed);
+        return OnChange.InvokeAsync(changed);
+    }
+
+    private static string Untitled(PerformanceCounterMetric metric) => new PerformanceCounterMetric { Counters = metric.Counters }.GetTitle();
+
+    private static void Set(PerformanceCounterMetric metric, int index, string aggregate, bool isShown)
+    {
+        var counter = metric.Counters[index];
+        // Those that are shown because nothing was chosen are now chosen
+        var shown = metric.GetAggregates(counter).Where(a => a != aggregate).ToHashSet();
+        if (isShown) shown.Add(aggregate);
+        (counter.Avg, counter.Max, counter.Min, counter.Total, counter.SampleCount) = (shown.Contains("Avg"), shown.Contains("Max"), shown.Contains("Min"), shown.Contains("Total"), shown.Contains("SampleCount"));
+    }
+
+    private static List<string> Toggle(List<string> shown, string name, bool show) => show ? [.. shown.Where(s => s != name), name] : [.. shown.Where(s => s != name)];
+
+    private static string? Text(double? value) => value?.ToString("R", CultureInfo.InvariantCulture);
+
+    /// <summary>Null for nothing, or for what isn't a number</summary>
+    private static double? Number(ChangeEventArgs e) => double.TryParse(e.Value as string, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) && double.IsFinite(value) ? value : null;
+
+    private RenderFragment Governor(ChartTypes type, List<string> shown, IReadOnlyList<string> all, Func<ChartTypes, Task> setType, Func<string, bool, Task> toggle) => __builder =>
+    {
+        <label>Chart type
+            <select value="@type" @onchange="e => setType(Enum.Parse<ChartTypes>((string)e.Value!))">
+                <option value="@ChartTypes.StackedArea">Stacked area</option>
+                <option value="@ChartTypes.StackedColumn">Stacked columns</option>
+                <option value="@ChartTypes.Line">Line</option>
+            </select>
+        </label>
+        <div class="popup-values">
+            @foreach (var name in all)
+            {
+                var isShown = shown.Contains(name);
+                <label><input type="checkbox" checked="@isShown" disabled="@(isShown && shown.Count == 1)" @onchange="e => toggle(name, e.Value is true)" /> <span>@PerformanceReportCharts.GetResourceGovernorName(name)</span></label>
+            }
+        </div>
+    };
+}

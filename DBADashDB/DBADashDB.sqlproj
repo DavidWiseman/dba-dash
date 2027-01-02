@@ -1397,6 +1397,8 @@
     <Build Include="Web\Stored Procedures\Access_Upd.sql" />
     <Build Include="Web\Stored Procedures\AccessHistory_Get.sql" />
     <Build Include="Web\Stored Procedures\PermissionLevels_Get.sql" />
+    <Build Include="Web\Stored Procedures\GlobalView_Upd.sql" />
+    <Build Include="Web\Stored Procedures\GlobalView_Del.sql" />
     <Build Include="Migration\DBFileSnapshot.sql" />
     <Build Include="Security\Migration.sql" />
     <Build Include="dbo\Stored Procedures\DBOptionsSummary_Get.sql" />

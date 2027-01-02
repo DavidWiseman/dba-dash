@@ -6,6 +6,7 @@ using Microsoft.Data.SqlClient;
 using System;
 using System.Collections.Generic;
 using System.Data;
+using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -28,7 +29,8 @@ namespace DBADash.Reports
         private readonly DateTime toUtc;
         private readonly TimeZoneInfo timeZone;
 
-        private PerformanceReportCharts(RunProcedure run, int instanceID, int? databaseID, DateTime fromUtc, DateTime toUtc, TimeZoneInfo timeZone)
+        /// <param name="run">Runs each chart's procedure, as whoever is looking at them</param>
+        public PerformanceReportCharts(RunProcedure run, int instanceID, int? databaseID, DateTime fromUtc, DateTime toUtc, TimeZoneInfo timeZone)
         {
             this.run = run;
             this.instanceID = instanceID;
@@ -63,10 +65,25 @@ namespace DBADash.Reports
             };
         }
 
-        private async Task<ReportChart> GetCPUAsync()
+        /// <param name="max">The highest at each time, rather than the average split into SQL Server and the rest</param>
+        public async Task<ReportChart> GetCPUAsync(bool max = false)
         {
             var group = GetGroup(200);
             var table = await LoadAsync("dbo.CPU_Get", ("@InstanceID", instanceID), ("@FromDate", fromUtc), ("@ToDate", toUtc), ("@DateGroupingMin", group), ("@UTCOffset", UtcOffset));
+            if (max)
+            {
+                return new ReportChart("Max CPU", table, NewConfig("EventTime", group) with
+                {
+                    MetricColumns = new[] { "MaxCPU" },
+                    SeriesNames = new Dictionary<string, string> { { "MaxCPU", "Max CPU" } },
+                    ChartType = ChartTypes.Line,
+                    LineFill = true,
+                    YAxisLabel = "CPU %",
+                    YAxisFormat = "0",
+                    YAxisMax = 100
+                })
+                { Baseline = BaselineMeasure.MaxCPU };
+            }
             return new ReportChart("CPU", table, NewConfig("EventTime", group) with
             {
                 MetricColumns = new[] { "SQLProcessCPU", "OtherCPU" },
@@ -79,19 +96,25 @@ namespace DBADash.Reports
             { Baseline = BaselineMeasure.CPU };
         }
 
-        private async Task<ReportChart> GetWaitsAsync()
+        /// <param name="waitType">Only this type of wait, or those like it</param>
+        public async Task<ReportChart> GetWaitsAsync(string waitType = null, bool criticalOnly = false)
         {
             var group = Math.Max(GetGroup(65), 1);
-            var table = await LoadAsync("dbo.Waits_Get", ("@InstanceID", instanceID), ("@FromDate", fromUtc), ("@ToDate", toUtc), ("@DateGroupingMin", group), ("@UTCOffset", UtcOffset));
-            return new ReportChart("Waits", table, NewConfig("Time", group) with { MetricColumn = "WaitTimeMsPerSec", SeriesColumn = "WaitType", ChartType = ChartTypes.StackedColumn, YAxisLabel = "ms/sec" }) { Baseline = BaselineMeasure.Waits };
+            var table = await LoadAsync("dbo.Waits_Get", ("@InstanceID", instanceID), ("@FromDate", fromUtc), ("@ToDate", toUtc), ("@DateGroupingMin", group), ("@UTCOffset", UtcOffset),
+                ("@WaitType", string.IsNullOrEmpty(waitType) ? null : waitType), ("@CriticalWaitsOnly", criticalOnly));
+            return new ReportChart(!string.IsNullOrEmpty(waitType) ? "Waits: " + waitType : criticalOnly ? "Critical Waits" : "Waits", table, NewConfig("Time", group) with { MetricColumn = "WaitTimeMsPerSec", SeriesColumn = "WaitType", ChartType = ChartTypes.StackedColumn, YAxisLabel = "ms/sec" })
+            {
+                Baseline = !string.IsNullOrEmpty(waitType) ? null : criticalOnly ? BaselineMeasure.CriticalWaits : BaselineMeasure.Waits
+            };
         }
 
-        private async Task<ReportChart> GetIOAsync()
+        /// <param name="drive">Only this drive, by its letter</param>
+        public async Task<ReportChart> GetIOAsync(string drive = null)
         {
             var group = GetGroup(200);
             var table = await LoadAsync("dbo.IOStats_Get", ("@InstanceID", instanceID), ("@FromDate", fromUtc), ("@ToDate", toUtc), ("@DateGroupingMin", group), ("@UTCOffset", UtcOffset),
-                ("@DatabaseID", databaseID));
-            return new ReportChart("IO", table, NewConfig("SnapshotDate", group) with
+                ("@DatabaseID", databaseID), ("@Drive", string.IsNullOrEmpty(drive) ? null : drive));
+            return new ReportChart(string.IsNullOrEmpty(drive) ? "IO" : "IO: " + drive, table, NewConfig("SnapshotDate", group) with
             {
                 MetricColumns = new[] { "MBsec", "IOPs", "Latency" },
                 SeriesNames = new Dictionary<string, string> { { "MBsec", "MB/sec" }, { "IOPs", "IOPs" }, { "Latency", "Latency" } },
@@ -104,17 +127,18 @@ namespace DBADash.Reports
                 },
                 ColumnAxisNames = new Dictionary<string, string> { { "MBsec", "MBsec" }, { "IOPs", "IOPs" }, { "Latency", "Latency" } }
             })
-            { Baseline = databaseID == null ? BaselineMeasure.MBsec : null }; // It is of the instance's total
+            { Baseline = databaseID == null && string.IsNullOrEmpty(drive) ? BaselineMeasure.MBsec : null }; // It is of the instance's total
         }
 
         /// <summary>Lock waits, with the blocked sessions and deadlocks over them</summary>
-        private async Task<ReportChart> GetBlockingAsync()
+        /// <param name="deadlocksFromCounter">Count deadlocks from the performance counter, even if they are collected</param>
+        public async Task<ReportChart> GetBlockingAsync(bool showLockWaits = true, bool showBlocking = true, bool showDeadlocks = true, bool deadlocksFromCounter = false)
         {
             var group = GetGroup(200);
-            var lockWaits = await LoadAsync("dbo.Waits_Get", ("@InstanceID", instanceID), ("@FromDate", fromUtc), ("@ToDate", toUtc), ("@DateGroupingMin", group), ("@UTCOffset", UtcOffset),
+            var lockWaits = !showLockWaits ? null : await LoadAsync("dbo.Waits_Get", ("@InstanceID", instanceID), ("@FromDate", fromUtc), ("@ToDate", toUtc), ("@DateGroupingMin", group), ("@UTCOffset", UtcOffset),
                 ("@WaitType", "LCK%"), ("@TotalOnly", true));
-            var blocking = await LoadAsync("dbo.BlockingSnapshots_Get", ("@InstanceID", instanceID), ("@FromDate", fromUtc), ("@ToDate", toUtc), ("@UTCOffset", UtcOffset), ("@DatabaseID", databaseID));
-            var deadlocks = await LoadAsync("dbo.Deadlocks_Get", ("@InstanceID", instanceID), ("@FromDate", fromUtc), ("@ToDate", toUtc), ("@DateGroupingMin", group), ("@DatabaseID", databaseID));
+            var blocking = !showBlocking ? null : await LoadAsync("dbo.BlockingSnapshots_Get", ("@InstanceID", instanceID), ("@FromDate", fromUtc), ("@ToDate", toUtc), ("@UTCOffset", UtcOffset), ("@DatabaseID", databaseID));
+            var deadlocks = !showDeadlocks ? null : await LoadAsync("dbo.Deadlocks_Get", ("@InstanceID", instanceID), ("@FromDate", fromUtc), ("@ToDate", toUtc), ("@DateGroupingMin", group), ("@DatabaseID", databaseID), ("@PreferCollected", !deadlocksFromCounter));
 
             // Both against the one axis.  The period is of the deadlocks counted, and is only known if they are collected rather than from the counter
             var events = new DataTable();
@@ -123,9 +147,28 @@ namespace DBADash.Reports
             events.Columns.Add("Deadlocks", typeof(double));
             events.Columns.Add("FromDate", typeof(DateTime));
             events.Columns.Add("ToDate", typeof(DateTime));
-            foreach (DataRow row in blocking.Rows) events.Rows.Add(row["SnapshotDateUTC"], row["BlockedSessionCount"], DBNull.Value);
-            foreach (var row in deadlocks.Rows.Cast<DataRow>().Where(r => Convert.ToDouble(r["DeadlockCount"]) > 0)) events.Rows.Add(row["SnapshotDate"], DBNull.Value, row["DeadlockCount"], row["FromDate"], row["ToDate"]);
+            if (blocking != null) foreach (DataRow row in blocking.Rows) events.Rows.Add(row["SnapshotDateUTC"], row["BlockedSessionCount"], DBNull.Value);
+            if (deadlocks != null) foreach (var row in deadlocks.Rows.Cast<DataRow>().Where(r => Convert.ToDouble(r["DeadlockCount"]) > 0)) events.Rows.Add(row["SnapshotDate"], DBNull.Value, row["DeadlockCount"], row["FromDate"], row["ToDate"]);
 
+            var eventsConfig = new ChartOverlay
+            {
+                MetricColumns = new[] { "BlockedSessions", "Deadlocks" },
+                ChartType = ChartTypes.Scatter,
+                SeriesStyles = new Dictionary<string, ChartSeriesStyle>
+                {
+                    { "BlockedSessions", ChartSeriesStyle.FromColor(DashColors.TrimbleBlue) },
+                    { "Deadlocks", ChartSeriesStyle.FromColor(DashColors.Fail, ChartMarkers.Square) }
+                },
+                YAxis = new YAxisConfiguration { Label = "Blocked sessions / deadlocks", Format = "0", Position = AxisPosition.End }
+            };
+            if (lockWaits == null)
+            {
+                return new ReportChart("Blocking", events, NewConfig("Time", group) with
+                {
+                    MetricColumns = eventsConfig.MetricColumns, ChartType = ChartTypes.Scatter, SeriesStyles = eventsConfig.SeriesStyles, GeometrySize = ChartConfiguration.DefaultGeometrySize, FixXAxisToRange = true,
+                    YAxisLabel = "Blocked sessions / deadlocks", YAxisFormat = "0", YAxisMinimumMax = 10
+                });
+            }
             return new ReportChart("Blocking", lockWaits, NewConfig("Time", group) with
             {
                 MetricColumns = new[] { "WaitTimeMsPerSec" },
@@ -137,34 +180,71 @@ namespace DBADash.Reports
                 LineSmoothness = 0,
                 YAxisLabel = "Lock waits (ms/sec)",
                 YAxisMinimumMax = 10
-            }, new[]
-            {
-                new ChartOverlayData(new ChartOverlay
-                {
-                    MetricColumns = new[] { "BlockedSessions", "Deadlocks" },
-                    ChartType = ChartTypes.Scatter,
-                    SeriesStyles = new Dictionary<string, ChartSeriesStyle>
-                    {
-                        { "BlockedSessions", ChartSeriesStyle.FromColor(DashColors.TrimbleBlue) },
-                        { "Deadlocks", ChartSeriesStyle.FromColor(DashColors.Fail, ChartMarkers.Square) }
-                    },
-                    YAxis = new YAxisConfiguration { Label = "Blocked sessions / deadlocks", Format = "0", Position = AxisPosition.End }
-                }, events)
-            })
+            }, new[] { new ChartOverlayData(eventsConfig, events) })
             { Baseline = BaselineMeasure.LockWaits };
         }
 
-        private async Task<ReportChart> GetExecutionStatsAsync()
+        public async Task<ReportChart> GetExecutionStatsAsync(string measure = "duration_ms_per_sec", int top = 5, bool includeOther = true)
         {
+            var found = ExecutionStatsMeasures.FindObject(measure);
             var group = GetGroup(65);
             // It groups by the offset, as the others do, but returns its dates with the offset added.  Taken off again so each date is converted with its own offset
             var table = await LoadAsync("dbo.ObjectExecutionStats_Get", datesOffsetMinutes: UtcOffset, ("@InstanceID", instanceID), ("@FromDateUTC", fromUtc), ("@ToDateUTC", toUtc), ("@DateGroupingMin", group), ("@UTCOffset", UtcOffset),
-                ("@DatabaseID", databaseID), ("@Measure", "duration_ms_per_sec"), ("@Top", 5), ("@IncludeOther", true));
+                ("@DatabaseID", databaseID), ("@Measure", found.Key), ("@Top", top), ("@IncludeOther", includeOther));
             table.Columns.Add("ObjectName", typeof(string));
             foreach (DataRow row in table.Rows) row["ObjectName"] = string.IsNullOrEmpty(row["DatabaseName"] as string) ? row["object_name"] : row["DatabaseName"] + " | " + row["object_name"];
             return new ReportChart("Object Execution", table,
-                NewConfig("SnapshotDate", group) with { MetricColumn = "Measure", SeriesColumn = "ObjectName", ChartType = ChartTypes.StackedColumn, YAxisLabel = "Duration (ms/sec)" });
+                NewConfig("SnapshotDate", group) with { MetricColumn = "Measure", SeriesColumn = "ObjectName", ChartType = ChartTypes.StackedColumn, YAxisLabel = found.Name });
         }
+
+        /// <summary>The statements that query stats are collected for, with the rest added together.  Nothing if they aren't collected for the instance</summary>
+        public async Task<ReportChart> GetQueryStatsAsync(string measure, int top, bool includeOther)
+        {
+            var found = ExecutionStatsMeasures.FindQuery(measure);
+            var group = Math.Max(GetGroup(65), 1);
+            var table = await LoadAsync("dbo.QueryStatsCharts_Get", ("@InstanceID", instanceID), ("@DatabaseID", databaseID), ("@FromDate", fromUtc), ("@ToDate", toUtc), ("@DateGroupingMin", group),
+                ("@TopN", top), ("@Measure", found.Measure), ("@Units", found.Units), ("@ExcludeRollups", !includeOther));
+            var chart = new DataTable();
+            chart.Columns.Add("TimeBucket", typeof(DateTime));
+            chart.Columns.Add("Series", typeof(string));
+            chart.Columns.Add("Value", typeof(double));
+            if (table.Columns.Contains("TimeBucket")) // Otherwise it is a message to say that there are none
+            {
+                // @ExcludeRollups leaves out the collection's own, but not the statements past the top
+                foreach (var row in table.Rows.Cast<DataRow>().Where(r => r["Value"] != DBNull.Value && (includeOther || Convert.ToString(r["Series"]) != "{Other}")))
+                {
+                    chart.Rows.Add(row["TimeBucket"], row["Series"], Convert.ToDouble(row["Value"]) / found.Divisor);
+                }
+            }
+            return new ReportChart("Query Stats", chart, NewConfig("TimeBucket", group) with { MetricColumn = "Value", SeriesColumn = "Series", ChartType = ChartTypes.StackedColumn, YAxisLabel = found.Name });
+        }
+
+        /// <summary>A chart of each of the figures chosen, by resource pool or workload group</summary>
+        /// <param name="pools">Resource pools, rather than workload groups</param>
+        /// <param name="metrics">Columns of the procedure's result.  Any that it doesn't have are left out</param>
+        public async Task<List<ReportChart>> GetResourceGovernorAsync(bool pools, IEnumerable<string> metrics, ChartTypes type)
+        {
+            var group = GetGroup(200);
+            var table = await LoadAsync(pools ? "dbo.ResourceGovernorResourcePoolsMetrics_Get" : "dbo.ResourceGovernorWorkloadGroupsMetrics_Get",
+                ("@InstanceID", instanceID), ("@FromDate", fromUtc), ("@ToDate", toUtc), ("@DateGroupingMin", group), ("@UTCOffset", UtcOffset));
+            return metrics.Where(m => m is not ("name" or "SnapshotDate") && table.Columns.Contains(m)).Distinct().Select(metric =>
+            {
+                var name = GetResourceGovernorName(metric);
+                var isPercent = metric.Contains("percent", StringComparison.OrdinalIgnoreCase);
+                return new ReportChart((pools ? "Resource Pools: " : "Workload Groups: ") + name, table, NewConfig("SnapshotDate", group) with
+                {
+                    MetricColumn = metric,
+                    SeriesColumn = "name",
+                    // A share of each pool's own cap doesn't add up to anything
+                    ChartType = metric == "cpu_cap_utilization_percent" ? ChartTypes.Line : type,
+                    YAxisLabel = name,
+                    YAxisFormat = isPercent ? "P1" : "N1",
+                    YAxisMax = isPercent ? 1.05 : null
+                });
+            }).ToList();
+        }
+
+        public static string GetResourceGovernorName(string metric) => CultureInfo.InvariantCulture.TextInfo.ToTitleCase(metric.Replace("_", " "));
 
         private int GetGroup(int maxPoints) => ChartDateGroups.GetGrouping((int)(toUtc - fromUtc).TotalMinutes, maxPoints);
 

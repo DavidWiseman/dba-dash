@@ -115,27 +115,7 @@ namespace DBADashGUI.Performance
             RefreshData();
         }
 
-        private List<string> MetricsToLoad = new List<string>()
-        {
-            "cpu_cores",
-            "cpu_percent",
-            "cpu_share_percent",
-            "requests_per_min",
-            "queued_request_count_per_min",
-            "cpu_limit_violations_per_min",
-            "lock_waits_per_min",
-            "lock_wait_time_ms_per_sec",
-            "query_optimizations_per_min",
-            "suboptimal_plan_generation_count_per_min",
-            "reduced_memgrant_count_per_min",
-            "cpu_usage_preemptive_ms_per_min",
-            "tempdb_data_limit_violations_per_min",
-            "avg_active_request_count",
-            "avg_queued_request_count",
-            "avg_blocked_task_count",
-            "avg_active_parallel_thread_count",
-            "avg_tempdb_data_space_kb"
-        };
+        private static IReadOnlyList<string> MetricsToLoad => ResourceGovernorWorkloadGroupsMetric.AllMetrics;
 
         public event EventHandler<EventArgs> Close;
 

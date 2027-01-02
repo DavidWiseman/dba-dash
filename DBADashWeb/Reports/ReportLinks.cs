@@ -75,6 +75,7 @@ public static partial class ReportLinks
         ObjectPointLink => table.Columns.Contains("ObjectID") && table.Columns.Contains("object_name"),
         WaitHelpLink => table.Columns.Contains("WaitType"),
         ChosenChartLink chosen => table.Columns.Contains(chosen.NameColumn),
+        MetricLink => MetricLink.Columns.All(table.Columns.Contains),
         ChosenPointLink chosen => chosen.Columns.All(table.Columns.Contains),
         ObjectQueryStatsLink => table.Columns.Contains("ObjectID") && catalogue.CanSee(QueryStatsReport.Instance),
         ObjectExecutionLinkColumnInfo execution => table.Columns.Contains(execution.TargetColumn ?? string.Empty),
@@ -177,6 +178,8 @@ public static partial class ReportLinks
                 return new LinkTarget.Report(ObjectExecutionReport.ForObject(pointObject, Value("object_name") as string ?? string.Empty));
             case ChosenChartLink:
                 return ChosenChartReport.ForRow(run, row) is { } chosen ? new LinkTarget.Report(chosen) : null;
+            case MetricLink metric:
+                return MetricsReport.ForRow(run.Request, row, metric.ToLast) is { } withMetric ? new LinkTarget.Report(withMetric) : new LinkTarget.Message(MetricsReport.TooMany);
             case ChosenPointLink:
                 return ChosenChartReport.ForPoint(run, row) is { } withPoint ? new LinkTarget.Report(withPoint) : null;
             case WaitHelpLink:

@@ -50,12 +50,18 @@ public sealed class CountersReport(string counters) : ChosenChartReport
 
     public override Task CompleteAsync(PerformanceReportCharts.RunProcedure run, ReportRequest request, ReportScope scope, DataTable table)
     {
+        AddFullName(table);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Adds the whole of each counter's name, which is how charts have them</summary>
+    internal static void AddFullName(DataTable table)
+    {
         table.Columns.Add(FullName, typeof(string));
         foreach (DataRow row in table.Rows)
         {
             row[FullName] = new BaseCounter { ObjectName = row["object_name"] as string, CounterName = row["counter_name"] as string, InstanceName = row["instance_name"] as string }.FullName;
         }
-        return Task.CompletedTask;
     }
 
     /// <summary>There is nothing to say about the baseline without a chart</summary>

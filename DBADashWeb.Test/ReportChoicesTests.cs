@@ -56,6 +56,15 @@ public class ReportChoicesTests
     }
 
     [TestMethod]
+    public void MetricCharts_AreStillThereForAnotherInstance()
+    {
+        var metrics = new ReportRequest(MetricsReport.Report);
+        var chosen = MetricsReport.WithList(MetricsReport.Add(metrics, new DBADashGUI.CPUMetric())!, false);
+        choices.Remember(sql1, chosen.With("@Search", "%x%"));
+        AreSame(chosen, choices.Apply(sql2, metrics));
+    }
+
+    [TestMethod]
     public void OnlyTheTabsOwnChoices_AreRemembered()
     {
         // The instances it was opened for would be wrong for another
